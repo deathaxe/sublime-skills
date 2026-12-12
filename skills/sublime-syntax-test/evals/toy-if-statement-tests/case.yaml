@@ -1,0 +1,9 @@
+schema_version: "1.1"
+name: toy-if-statement-tests
+expected_outcome: |
+  syntax_test_toy.toy gains if-statement fixtures (minimal, with else, nested,
+  split over lines, unterminated), each asserting meta.statement.if over its
+  extent with negatives after end and every keyword token; fixtures separated
+  by one empty line; mutation-checked; syntax unchanged; runner green.
+context:
+  scaffold_script: place-files.sh

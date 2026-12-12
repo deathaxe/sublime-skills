@@ -1,0 +1,7 @@
+# SYNTAX TEST "Packages/Toy/ToyPlus.sublime-syntax"
+
+# print <expression>
+print x;
+# <- meta.statement.print.toy keyword.other.print.toy
+#^^^^^^ meta.statement.print.toy
+#      ^ - meta.statement

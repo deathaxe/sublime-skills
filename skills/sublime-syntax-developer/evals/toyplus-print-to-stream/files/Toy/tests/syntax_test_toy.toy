@@ -1,0 +1,21 @@
+# SYNTAX TEST "Packages/Toy/Toy.sublime-syntax"
+
+# let <variable name> = <expression>
+let x = 1 + 2;
+# <- meta.statement.let.toy keyword.declaration.variable.toy
+#^^^^^^^^^^^^ meta.statement.let.toy
+#            ^ - meta.statement
+#   ^ variable.other.readwrite.toy
+#     ^ keyword.operator.assignment.toy
+#       ^ constant.numeric.value.toy
+#         ^ keyword.operator.arithmetic.toy
+#            ^ punctuation.terminator.statement.toy
+
+# print <expression> , <expression>
+print x, "a";
+# <- meta.statement.print.toy keyword.other.print.toy
+#^^^^^^^^^^^ meta.statement.print.toy
+#           ^ - meta.statement
+#     ^ variable.other.readwrite.toy
+#      ^ punctuation.separator.sequence.toy
+#        ^^^ string.quoted.double.toy

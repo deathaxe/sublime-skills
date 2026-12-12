@@ -1,0 +1,9 @@
+schema_version: "1.1"
+name: toy-for-loop
+expected_outcome: |
+  Toy.sublime-syntax gains a for-loop tree (keywords matched one by one, meta
+  scope from `for` to `end`, nesting, reserved words extended) with red-first
+  syntax tests covering minimal, nested and line-split loops; the runner is
+  green.
+context:
+  scaffold_script: place-files.sh

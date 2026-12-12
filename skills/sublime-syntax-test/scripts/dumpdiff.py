@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+"""dumpdiff.py <package_dir> [--rev REV] [--current] [--tests GLOB] [--with DIR]... [--space-after-comment]
+
+Scope dump diff in one call: dumps the test files with the syntaxes as of REV (default
+HEAD) and with the working-tree syntaxes, and prints per file the changed characters
+grouped by kind of change (scopes added, removed, restacked) with one example line each.
+By default the test files as of REV are dumped (the snapshot: what existed must not
+change unless intended); --current dumps the working-tree test files instead. Refactorings
+must print no changes. Runners: ~/.cache/st-syntax-tests/auto/dd-{old,new}-<package>.
+Test files whose assertions are all written `<token> ^` (MySQL `-- `) are dumped that way;
+--space-after-comment forces it for all files.
+Exit 0 when nothing changed.
+"""
+import fnmatch, os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import stlib
+stlib.usage(__doc__)
+
+a = sys.argv[1:]
+opt = lambda k, d: a[a.index(k) + 1] if k in a else d
+withs = [a[i + 1] for i, x in enumerate(a) if x == '--with']
+pkg = os.path.abspath([x for i, x in enumerate(a) if not x.startswith('--') and a[i - 1] not in ('--rev', '--with', '--tests')][0])
+rev, glob = opt('--rev', 'HEAD'), opt('--tests', '*')
+space = '--space-after-comment' in a
+name = os.path.basename(pkg)
+old = stlib.export_rev(pkg, rev, os.path.join(stlib.auto_runner('dd-src', pkg), name))
+r_old = stlib.make_runner(stlib.auto_runner('dd-old', pkg), link=withs + [old])
+r_new = stlib.make_runner(stlib.auto_runner('dd-new', pkg), link=withs + [pkg])
+src = pkg if '--current' in a else old
+changed = 0
+for t in stlib.test_files(src):
+    if not fnmatch.fnmatch(os.path.basename(t), glob):
+        continue
+    text = open(os.path.join(src, t)).read()
+    syn = stlib.header_syntax(text)
+    ext = os.path.splitext(t)[1]
+    sp = space or stlib.needs_space(text)
+    da = stlib.dump(r_old, syn, text, sp, ext=ext)
+    db = stlib.dump(r_new, syn, text, sp, ext=ext)
+    s = stlib.diff_summary(da, db)
+    n = sum(x[0] for x in s)
+    changed += n
+    print('%s: %s' % (os.path.basename(t), '%d characters changed' % n if n else 'no changes'))
+    for cnt, add, rem, (ln, ex) in s[:20]:
+        print('  %5d %s %s | L%d %s' % (cnt, add, rem, ln, ex))
+sys.exit(1 if changed else 0)

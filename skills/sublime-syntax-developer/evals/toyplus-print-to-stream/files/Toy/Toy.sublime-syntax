@@ -1,0 +1,178 @@
+%YAML 1.2
+---
+# Toy: a tiny statement language used for exercises.
+name: Toy
+scope: source.toy
+version: 2
+file_extensions:
+  - toy
+
+contexts:
+  prototype:
+    - include: comments
+
+  main:
+    - include: statements
+    - include: terminators
+    - include: expressions
+
+  statements:
+    - include: if-statements
+    - include: let-statements
+    - include: print-statements
+
+###[ IF STATEMENTS ]###########################################################
+
+  if-statements:
+    # <if statement> ::= if <expression> then <statement>... [ else <statement>... ] end
+    - match: \bif\b
+      scope: keyword.control.conditional.if.toy
+      push:
+        - if-statement-meta
+        - inside-if-statement
+
+  if-statement-meta:
+    - meta_include_prototype: false
+    - meta_scope: meta.statement.if.toy
+    - include: immediately-pop
+
+  inside-if-statement:
+    - match: \bthen\b
+      scope: keyword.control.conditional.then.toy
+    - match: \belse\b
+      scope: keyword.control.conditional.else.toy
+    - match: \bend\b
+      scope: keyword.control.conditional.end.toy
+      pop: 1
+    - include: statements
+    - include: terminators
+    - include: expressions
+
+###[ LET STATEMENTS ]##########################################################
+
+  let-statements:
+    # <let statement> ::= let <variable name> = <expression>
+    - match: \blet\b
+      scope: keyword.declaration.variable.toy
+      push:
+        - let-statement-meta
+        - maybe-let-assignment
+        - expect-variable-name
+
+  let-statement-meta:
+    - meta_include_prototype: false
+    - meta_scope: meta.statement.let.toy
+    - include: immediately-pop
+
+  maybe-let-assignment:
+    - match: =
+      scope: keyword.operator.assignment.toy
+      set: inside-let-value
+    - include: else-pop
+
+  inside-let-value:
+    - include: pop-before-statement-end
+    - include: expressions
+
+  expect-variable-name:
+    - match: '{{identifier}}'
+      scope: variable.other.readwrite.toy
+      pop: 1
+    - include: else-pop
+
+###[ PRINT STATEMENTS ]########################################################
+
+  print-statements:
+    # <print statement> ::= print <expression> [ , <expression> ]...
+    - match: \bprint\b
+      scope: keyword.other.print.toy
+      push:
+        - print-statement-meta
+        - inside-print-statement
+
+  print-statement-meta:
+    - meta_include_prototype: false
+    - meta_scope: meta.statement.print.toy
+    - include: immediately-pop
+
+  inside-print-statement:
+    - include: pop-before-statement-end
+    - match: ','
+      scope: punctuation.separator.sequence.toy
+    - include: expressions
+
+###[ EXPRESSIONS ]#############################################################
+
+  expressions:
+    - include: numbers
+    - include: strings
+    - include: operators
+    - include: identifiers
+
+  identifiers:
+    - match: '{{identifier}}'
+      scope: variable.other.readwrite.toy
+
+###[ LITERALS ]################################################################
+
+  comments:
+    - match: '#'
+      scope: punctuation.definition.comment.toy
+      push: inside-line-comment
+
+  inside-line-comment:
+    - meta_include_prototype: false
+    - meta_scope: comment.line.number-sign.toy
+    - match: \n
+      pop: 1
+
+  numbers:
+    - match: \b\d+\b
+      scope: meta.number.integer.decimal.toy constant.numeric.value.toy
+
+  strings:
+    - match: '"'
+      scope: punctuation.definition.string.begin.toy
+      push: inside-double-quoted-string
+
+  inside-double-quoted-string:
+    - meta_include_prototype: false
+    - meta_scope: string.quoted.double.toy
+    - match: '"'
+      scope: punctuation.definition.string.end.toy
+      pop: 1
+    - match: \n
+      scope: invalid.illegal.unclosed-string.toy
+      pop: 1
+
+###[ OPERATORS ]###############################################################
+
+  operators:
+    - match: '[<>]=?|==|!='
+      scope: keyword.operator.comparison.toy
+    - match: '[-+*/]'
+      scope: keyword.operator.arithmetic.toy
+
+  terminators:
+    - match: ;
+      scope: punctuation.terminator.statement.toy
+
+###[ PROTOTYPES ]##############################################################
+
+  else-pop:
+    - match: (?=\S)
+      pop: 1
+
+  immediately-pop:
+    - match: ''
+      pop: 1
+
+  pop-before-statement-end:
+    - match: (?=;|\b{{reserved}}\b)
+      pop: 1
+
+###############################################################################
+
+variables:
+  reserved: (?:else|end|if|let|print|then)
+  identifier: \b(?!{{reserved}}\b)[A-Za-z_]\w*\b

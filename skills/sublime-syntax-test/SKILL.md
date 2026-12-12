@@ -1,0 +1,225 @@
+---
+name: sublime-syntax-test
+description: "Write, normalize and verify Sublime Text syntax tests (syntax_test_* files) and run the syntax_tests runner: test-driven development of .sublime-syntax changes, red checks, scope dumps and dump diffs, mutation checks, assertion layout and segment-style meta assertions, generating or rewriting assertions. Use for any work on syntax_test_* files and for verifying every .sublime-syntax change (together with the sublime-syntax-developer skill)."
+---
+
+# Sublime Text syntax tests
+
+Lessons from large refactorings (SQL dialect family with an inheritance tree
+and embedding packages). Project instructions (`AGENTS.md`, `CLAUDE.md`,
+notes in the package and repository root) win where they differ.
+
+Companion skill: `sublime-syntax-developer` (workflow, syntax file layout,
+context design, tree tools). Scope names come from its
+`references/scope-naming.md`.
+
+Reference: `references/test-format.md` (test file header, assertion
+syntax), condensed from https://www.sublimetext.com/docs/syntax.html.
+
+## TDD
+
+Every behaviour change (feature, fix, scope change, difference between
+derived syntaxes) runs red, green, clean up:
+
+1. **Red**: write or change assertions for the intended scopes, derived from
+   the language specification and the scope-naming reference, never from
+   current output. Run them and see them fail; one passing before the change
+   tests nothing. A syntax failing to load is not red.
+2. **Green**: the smallest syntax edit that passes them without breaking
+   other tests.
+3. **Clean up**: refactor while green; the full scope dump stays identical.
+
+- No syntax change without a failing test; a rule no test needs is removed.
+  A side effect on sibling syntaxes (a shared rule matching more) first gets
+  a test pinning the intended behaviour.
+- Refactorings (moves, renames, deduplication, reordering) are green to
+  green; any scope-dump difference is a behaviour change needing its own red
+  test.
+- Changing an existing assertion is a behaviour change: justify it by the
+  specification or conventions and check embedders asserting the same scopes.
+
+## Testing
+
+Keep tool output small, it is what a run costs: read test runs through
+`runtests.py`, never raw `./syntax_tests` output; explore with `probe.py`;
+let `mkfix.py --into` insert fixtures instead of printing them; don't `cat`
+dumps or generated text; read a script's usage with `--help`, not its source.
+The scripts below create the runners they need themselves (from
+`~/.cache/st-syntax-tests/st.tar.xz`, env `ST_SYNTAX_TESTS_TAR`, downloaded
+from https://download.sublimetext.com/latest/dev/linux/x64/syntax_tests if
+missing; folders below `~/.cache/st-syntax-tests/auto/`); pass `--with DIR`
+for embedded packages the syntax needs.
+
+Runners:
+
+- `syntax_tests` is a Linux binary. On Windows it runs inside WSL (any
+  distribution with `tar` and `xz`): the scripts do that themselves (runners
+  stay on the Windows drive, package links are WSL symlinks, the tests run
+  via `wsl.exe --cd <runner> --exec ./syntax_tests`), so run tests through
+  `runtests.py` rather than by hand; never try the binary from Windows
+  directly. `ST_SYNTAX_TESTS_WSL=1|0` overrides the detection (MSYS and
+  Cygwin Pythons are detected as Windows).
+- `./syntax_tests` (run in the runner folder) runs every test below
+  `Data/Packages` (path arguments are ignored) and lists only failures;
+  exit 0 means all passed. A syntax failing to load (YAML error, missing
+  embed target) is reported as a load error and its tests are **skipped**:
+  a run with load errors is never green (`runtests.py` reports them first).
+- Keep a fast runner (the package, the packages it embeds, the runner's
+  `Default`) and a full runner (every package: embedders assert the syntax's
+  scopes, and recursion problems such as "Apparent recursion within a
+  with_prototype action" only show there; run it before finishing and
+  before each commit). Never mutate the working tree: the scripts work on
+  copies.
+
+Verification (each one call):
+
+- Red check: `redcheck.py <package> [--rev HEAD]` runs the current tests
+  against the syntaxes as of the revision and lists added code lines
+  without a failing assertion (each needs one); `--verbose` lists new
+  assertion lines passing before the change (fine for unchanged generic
+  tokens and deliberate pins, useless otherwise). Load errors are no red.
+- Dump diff: `dumpdiff.py <package> [--rev HEAD]` dumps the snapshot test
+  files (as of the revision) with old and new syntaxes and prints the
+  changes grouped by added, removed or restacked scope, one example each;
+  every change is intended, refactorings show none. `--current` dumps the
+  working-tree test files instead (the new behaviour at a glance).
+- Mutation check: `mutate.py <package>` mutates each syntax line changed
+  since HEAD (`--lines`, `--context`, a regex select others) in a copy:
+  patterns never match, scopes become a dummy, chain entries
+  `immediately-pop`, `set` a plain pop, `meta_include_prototype` turns on,
+  other lines are deleted. Every mutation must fail a test (`UNCAUGHT`: add
+  a fixture, or the rule is redundant and goes; load errors do not count).
+- Every include in a dispatcher needs a fixture in each syntax that includes
+  it: a mutation removing it from one derived syntax is uncaught when only a
+  sibling's tests exercise the construct. An empty switch-off context
+  (`ctx: []`) whose name the base does not define yet is dead code; when
+  adding a base context, grep derived syntaxes for `name: []` and give the
+  switch-off a negative fixture.
+
+## Writing assertions
+
+- Intent fixtures with `mkfix.py <spec> --into <test file> --before|--after
+  <regex>`: state the scopes in a spec (`%bnf`, code lines, `%0`, `%seg`,
+  `%tok`; see `--help`), columns, order, merging and spacing are computed;
+  hand-counted carets go wrong. Generated assertions (`genfix.py`,
+  `metacover.py --fill`) only complete the coverage of a fixture whose intent
+  assertions were red, after reviewing every scope: dump-derived assertions
+  lock in bugs (seen: `IS JSON OBJECT` asserted as type + column name).
+- Adding or extending a meta scope (e.g. one per object kind):
+  1. `scopediff.py --summary` old vs. new dump: every extent change intended?
+  2. `metacover.py` lists stacked duplicates (`meta.x meta.x`, a derived
+     syntax's own meta on top of the new one): positive assertions pass on
+     them, so pin the fix with a negative (`- meta.x meta.x`, `- meta.user`).
+  3. `segmeta.py` inserts the meta into the existing segment assertions
+     (`--metas` from `metalist.py`).
+  4. `metacover.py --fill` closes columns carrying the meta without an
+     assertion; unassertable: column 1 (and 2 with `-- `), comment-only lines.
+  5. `mutate.py` on the references of the meta context.
+- Renaming a scope across many rules (a new scope family, a keyword class):
+  1. inventory: `dumpgrep.py` (e.g. `--opens meta.statement.` for the
+     keywords opening statements, `--word`/`--scope` for look-alikes);
+  2. edit the rules (by line number, asserting each old line first);
+  3. run fast and full runner, `assertfix.py --dry-run` to review the (word,
+     old, new) inventory, then `assertfix.py` to rewrite the failing
+     assertions in all packages (embedders included) and fix the SKIP lines
+     by hand; rerun until green;
+  4. red check (every rewritten line fails against HEAD), dump diff (only the
+     renamed tokens change), mutation check with a dummy scope.
+
+## Syntax test files
+
+- Assertion lines start with the comment token of the syntax; `<-` asserts the
+  column of the comment start (column 0), `^` the columns below. Column 1 cannot
+  be asserted with a two-character comment token.
+- If the comment token needs trailing whitespace (MySQL `-- `), write assertions
+  as `-- ^`; `--^` is highlighted as code and changes the fixture.
+- One empty line between fixtures. Never insert assertion lines inside
+  multi-line strings, block comments or embedded code blocks (they become part
+  of the fixture), nor comment lines between a code line and its assertions.
+- Do not assert scopes of embedded foreign syntaxes token by token; assert the
+  embed region once (e.g. `meta.block.x source.js.embedded.x`) so the tests do
+  not depend on the other package's internals.
+- Cover everything: `meta.*` assertions over the whole extent of a construct,
+  negative assertions (`- meta.clause.x`) right after its end and on
+  look-alike tokens that must stay outside, one assertion per token with its
+  own scopes. Token assertions cover structural metas (`meta.group`); no
+  assertion implied by another.
+- Order inside an assertion group: statement metas, then clause metas, then
+  tokens; each sorted by start column (`<-` first), longer ranges first on ties.
+  Merge identical ranges (meta chains in scope-stack order, verified against a
+  dump; negatives appended to positives). `<-` asserts the column of `--`, so
+  ` -- <-` is column 1 — never merge it with a column-0 `<-`; a column-0
+  segment and token assertion share one `<-` line.
+- Segment-style meta assertions: one line per run of columns with a uniform
+  meta stack (statement/clause scopes, metas between nested statements, metas
+  explicitly requested), negatives for metas the neighbouring segments have;
+  clause scopes are folded in:
+  ```
+  --^^^^^ meta.statement.create.sql - meta.table
+  --     ^^^^^^^^ meta.statement.create.sql meta.table.sql - meta.group
+  ```
+  A boundary after a construct ending mid-line covers the rest of the line
+  (`^^^^ - meta.clause.with`). Generate segments from a scope dump; make the
+  generator idempotent (derived "between" metas must not count as explicitly
+  requested on the next run) and keep token scopes combined into meta lines
+  (split them off before rebuilding). `normtests.py --segments` rewrites every
+  group and churns hand-maintained files; to add one meta to existing segments
+  use the targeted `segmeta.py`.
+- Negatives match by prefix: `- meta.function` fails on `meta.function.body`.
+- Verify assertion refactorings per fixture line: map failures against older
+  syntax snapshots to their fixture line; the failing set must stay identical
+  (counting failing assertions is misleading once lines are merged).
+
+## Helper scripts
+
+In `scripts/` (run with `python3 -I`, pass paths as arguments, `--help` for
+usage); syntax tree and audit scripts live in the `sublime-syntax-developer`
+skill. Everyday loop: `mkfix.py` → `runtests.py` → `redcheck.py` →
+`dumpdiff.py` → `mutate.py`.
+
+- `runtests.py <runner_dir>` — run the tests, print status, load errors and
+  one line per failing assertion (`file:line:col [L<assertion line>]
+  <assertion> => <actual scopes>`).
+- `mkfix.py <spec> [--into <test file> (--before|--after <regex>|--end)]` —
+  intent fixtures from a compact spec, inserted with one empty line around
+  them (import API `fixture()` for older generators).
+- `redcheck.py <package_dir> [--rev REV] [--verbose]` — red check of the
+  current tests against the syntaxes as of REV.
+- `dumpdiff.py <package_dir> [--rev REV] [--current]` — scope dump diff of the
+  test files, old vs new syntaxes, grouped by kind of change.
+- `mutate.py <package_dir> [--diff REV | --lines A-B | --context RE | <regex>]
+  [--sub TEXT] [--delete] [--jobs N] [--verbose]` — mutation check, prints
+  only UNCAUGHT lines and a summary.
+- `probe.py <package_dir> <syntax file> -e CODE...` — scopes of ad-hoc code,
+  one row per token (exploration only, never the source of assertions).
+- `fulldump.py <runner_dir> <syntax> <testfile> <out.json>` — scopes of every token
+  of every fixture line, as JSON for the scripts below (`dumpdiff.py` covers
+  the old/new comparison).
+- `scopediff.py <old.json> <new.json> [--summary]` — per-character scope
+  differences of two dumps; `--summary` groups them by kind of change.
+- `dumpgrep.py <dump.json>... [--word <re>] [--scope <re>] [--opens <prefix>]`
+  — inventory of tokens by word and scope (counts per dump, one example).
+- `genfix.py <dump.json> <first line index> <n lines> [--mysql]` — assertion
+  groups (segments, then tokens) for fixture lines of a dump (stdout); review
+  the scopes before inserting them.
+- `normtests.py <testfile> <dump.json> [--segments] [--mysql]` — sort, group,
+  dedupe and merge assertions (stdout); `--segments` writes statement
+  assertions as uniform-meta segments and combines column-0 lines.
+- `segmeta.py <testfile> <dump.json> --metas <scope,...> [--mysql] [--write]` —
+  insert metas into existing segment assertions (split at their boundaries,
+  negatives on the other segments); targeted and idempotent.
+- `metacover.py <testfile> <dump.json> --metas <scope,...> [--mysql] [--fill
+  [--write]]` — unasserted columns carrying the metas and stacked duplicates;
+  `--fill` extends or adds segments.
+- `metalist.py <syntax>... [--exclude <regex>]` — comma list of the scopes of
+  all `*-meta` contexts, for `--metas`.
+- `testsections.py <testfile> <syntax name> <orig dump.json> <out>` (env
+  `SYNTAX_TESTS_RUNNER`) — reorganize a test file into alphabetically sorted
+  statement sections; keeps fixture blocks that depend on their predecessor or
+  leak state into the next one together (isolation pass with probe lines) and
+  verifies every fixture line against the original full dump.
+- `covcheck.py <runner_dir> <package_dir> <test name> <variant> <snapshot>...`
+  — fixture lines failing against older syntax snapshots (per-line coverage).
+- `assertfix.py <runner output> <runner Data/Packages> <Packages dir> --to
+  <re> [--dry-run]` — rewrite failing assertions to the one actual scope
+  matching `--to` (mechanical renames); SKIP lines need a manual look.

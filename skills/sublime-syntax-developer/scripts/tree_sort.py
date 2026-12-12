@@ -1,0 +1,284 @@
+#!/usr/bin/env python3
+"""tree_sort.py [--check] <syntax> ...
+
+Sorts the contexts of each section (`###[ NAME ]###`, plus the area before
+the first section) as a tree, depth first.
+
+The syntax tree is defined by the syntax including all of its base syntaxes
+(`extends:` chain, resolved as `Packages/<pkg>/<file>` next to the file's package):
+a `meta_prepend`/`meta_append` context adds its references to the base context,
+other dialect contexts replace the base context. Sections of the merged syntax
+are the base sections plus the dialect's own sections.
+
+Order of the merged tree, per section:
+- roots (contexts not referenced by another context of the same section) are
+  sorted alphabetically
+- every context is followed by its children (contexts of the same section it
+  references via include/push/set/embed), siblings sorted alphabetically,
+  each child followed by its own subtree
+- a singular context directly follows its plural (`x-statement` after
+  `x-statements`), as its first child
+- a context referenced by several parents follows the first one placed;
+  references into other sections do not count
+- contexts only reachable through cycles are added as roots, starting with the
+  context referenced most from other sections (then the original order)
+
+Contexts extending or overriding a base context move into the section of the
+base context (the section is created if missing); contexts of the file itself
+keep their section. Sections follow the base section order, own sections stay
+after the section they follow; empty sections are dropped. Each section is
+sorted by the merged order.
+
+Comment lines directly above a context header move with the context.
+Pure reordering: the multiset of lines is checked before writing.
+--check only reports files whose order differs.
+"""
+import os, re, sys
+
+HDR = re.compile(r'^  ([\w-]+):')
+SEC = re.compile(r'^###\[\s*(.*?)\s*\]#*\s*$')
+TOP = '(top)'
+
+def split_blocks(body):
+    """body lines of a section -> (lead lines, [(name, lines)])"""
+    idx = [i for i, l in enumerate(body) if HDR.match(l)]
+    if not idx:
+        return body, []
+    starts = []
+    for i in idx:
+        s = i
+        while s > 0 and body[s - 1].startswith('  # '):
+            s -= 1
+        starts.append(s)
+    blocks = []
+    for n, s in enumerate(starts):
+        e = starts[n + 1] if n + 1 < len(starts) else len(body)
+        chunk = body[s:e]
+        while chunk and not chunk[-1].strip():
+            chunk.pop()
+        blocks.append((HDR.match(body[idx[n]]).group(1), chunk))
+    return body[:starts[0]], blocks
+
+def refs_of(chunk):
+    out, in_list = [], False
+    for l in chunk[1:]:
+        m = re.match(r'^\s+(?:-\s+)?(?:include|push|set|embed):\s*([\w-]+)\s*$', l)
+        if m:
+            out.append(m.group(1)); in_list = False; continue
+        m = re.match(r'^\s+(?:-\s+)?(?:push|set|branch):\s*\[([^\]]*)\]', l)
+        if m:
+            out += [x.strip() for x in m.group(1).split(',')]; in_list = False; continue
+        if re.match(r'^\s+(?:-\s+)?(?:push|set|embed|branch):\s*$', l):
+            in_list = True; continue
+        if in_list:
+            m = re.match(r'^\s+-\s+([\w-]+)\s*$', l)
+            if m:
+                out.append(m.group(1)); continue
+            in_list = False
+    return out
+
+def is_extension(chunk):
+    return any(re.match(r'^\s+- meta_(?:prepend|append):\s*true', l) for l in chunk)
+
+class Syntax:
+    def __init__(self, fn):
+        self.fn = fn
+        self.lines = open(fn, encoding='utf-8').read().split('\n')
+        self.extends = None
+        for l in self.lines:
+            m = re.match(r'^extends:\s*(.+?)\s*$', l)
+            if m:
+                self.extends = m.group(1)
+            if l.startswith('contexts:'):
+                break
+        self.secs = []           # [(header line or None, section name, body lines)]
+        if 'contexts:' not in self.lines:
+            self.c0 = self.v0 = None
+            return
+        self.c0 = self.lines.index('contexts:') + 1
+        self.v0 = next((i for i in range(self.c0, len(self.lines))
+                        if self.lines[i].startswith('variables:')), len(self.lines))
+        h, name, cur = None, TOP, []
+        for l in self.lines[self.c0:self.v0]:
+            m = SEC.match(l)
+            if m:
+                self.secs.append((h, name, cur)); h, name, cur = l, m.group(1), []
+            else:
+                cur.append(l)
+        self.secs.append((h, name, cur))
+
+    def contexts(self):
+        """[(name, section, chunk)] in file order"""
+        res = []
+        for h, sec, body in self.secs:
+            for name, chunk in split_blocks(body)[1]:
+                res.append((name, sec, chunk))
+        return res
+
+def resolve(fn, extends):
+    # Packages/<pkg>/<path>: look next to the package folder of fn
+    m = re.match(r'^Packages/([^/]+)/(.+)$', extends)
+    if not m:
+        return None
+    pkgdir = os.path.dirname(os.path.abspath(fn))
+    # walk up until a folder named like the package is found
+    d = pkgdir
+    while d != os.path.dirname(d):
+        if os.path.basename(d) == m.group(1) and os.path.exists(os.path.join(d, m.group(2))):
+            return os.path.join(d, m.group(2))
+        d = os.path.dirname(d)
+    cand = os.path.join(pkgdir, m.group(2))
+    return cand if os.path.exists(cand) else None
+
+def merged(fn):
+    """merged model of fn and its bases:
+    names -> {'sec', 'refs', 'pos'}, section order list"""
+    chain = []
+    cur = fn
+    while cur:
+        s = Syntax(cur)
+        chain.append(s)
+        cur = resolve(cur, s.extends) if s.extends else None
+    chain.reverse()          # base first
+    model, sec_order, pos = {}, [], 0
+    for s in chain:
+        for h, sec, body in s.secs:
+            if sec not in sec_order:
+                sec_order.append(sec)
+        for name, sec, chunk in s.contexts():
+            refs = refs_of(chunk)
+            if name in model:
+                if is_extension(chunk):
+                    model[name]['refs'] = model[name]['refs'] + refs
+                else:
+                    model[name]['refs'] = refs
+            else:
+                model[name] = {'sec': sec, 'refs': refs, 'pos': pos}
+                pos += 1
+    return model, sec_order, chain[-1]
+
+def tree_order(model):
+    """global ranking of all contexts of the merged model"""
+    names = set(model)
+    owner = {n: model[n]['sec'] for n in names}
+    external = {}
+    for n in names:
+        for r in set(model[n]['refs']):
+            if r in names and owner[r] != owner[n]:
+                external[r] = external.get(r, 0) + 1
+    rank = {}
+    bysec = {}
+    for n in names:
+        bysec.setdefault(owner[n], set()).add(n)
+    for sec, members in bysec.items():
+        children = {n: sorted({r for r in model[n]['refs'] if r in members} - {n}) for n in members}
+        # a singular context (`x-statement`) directly follows its plural (`x-statements`)
+        for n in members:
+            s = n[:-1]
+            if n.endswith('s') and s in members:
+                children[n] = [s] + [c for c in children[n] if c != s]
+        referenced = {c for n in members for c in children[n]}
+        order, seen = [], set()
+        def visit(n):
+            stack = [n]
+            while stack:
+                x = stack.pop()
+                if x in seen:
+                    continue
+                seen.add(x); order.append(x)
+                stack += [c for c in reversed(children[x]) if c not in seen]
+        for r in sorted(members - referenced):
+            visit(r)
+        while members - seen:
+            visit(min(members - seen, key=lambda n: (-external.get(n, 0), model[n]['pos'])))
+        for i, n in enumerate(order):
+            rank[n] = i
+    return rank
+
+def header(name):
+    t = '###[ %s ]' % name
+    return t + '#' * max(0, 79 - len(t))
+
+def process(fn, check):
+    model, sec_order, syn = merged(fn)
+    if syn.c0 is None:
+        return
+    rank = tree_order(model)
+    base_names = set()
+    cur = resolve(fn, syn.extends) if syn.extends else None
+    while cur:
+        b = Syntax(cur)
+        base_names |= {n for n, _, _ in b.contexts()}
+        cur = resolve(cur, b.extends) if b.extends else None
+    # sections of the file: keep headers, collect blocks per target section
+    file_secs = [sec for h, sec, body in syn.secs]
+    headers = {sec: h for h, sec, body in syn.secs}
+    leads = {}
+    content = {sec: [] for sec in file_secs}
+    for h, sec, body in syn.secs:
+        lead, blocks = split_blocks(body)
+        leads[sec] = lead if blocks else body
+        for name, chunk in blocks:
+            target = model[name]['sec'] if name in base_names else sec
+            if target != sec:
+                print('%s: %s moves from [%s] to [%s]' % (fn, name, sec, target))
+            content.setdefault(target, []).append((name, chunk))
+    # section order: base sections in base order, own sections after the
+    # section they follow in the file
+    base_secs = [x for x in sec_order if x not in file_secs or x in sec_order[:len(sec_order)]]
+    order_key = {}
+    anchor, off = -1, 0
+    base_index = {}
+    idx = 0
+    for x in sec_order:
+        base_index.setdefault(x, idx); idx += 1
+    own = {sec for sec in file_secs}
+    # sections defined in a base syntax
+    base_defined = set()
+    cur = resolve(fn, syn.extends) if syn.extends else None
+    while cur:
+        b = Syntax(cur)
+        base_defined |= {sec for _, sec, _ in b.secs}
+        cur = resolve(cur, b.extends) if b.extends else None
+    for sec in file_secs:
+        if sec in base_defined:
+            anchor, off = base_index[sec], 0
+            order_key[sec] = (anchor, 0)
+        else:
+            off += 1
+            order_key[sec] = (anchor, off)
+    for sec in content:
+        if sec not in order_key:
+            order_key[sec] = (base_index.get(sec, 10 ** 6), 0)
+    out = []
+    for sec in sorted(content, key=lambda x: order_key[x]):
+        blocks = content[sec]
+        if not blocks and not (sec == TOP):
+            continue
+        if sec != TOP:
+            out.append(headers.get(sec) or header(sec))
+        out += [l for l in leads.get(sec, ['']) if not l.strip()][:1] or ['']
+        blocks.sort(key=lambda b: (rank[b[0]], b[0]))
+        for name, chunk in blocks:
+            out += chunk + ['']
+    lines = syn.lines
+    new = lines[:syn.c0] + out + lines[syn.v0:]
+    res = []
+    for l in new:
+        if SEC.match(l) or l.startswith('variables:'):
+            while res and not res[-1].strip():
+                res.pop()
+            res.append('')
+        res.append(l)
+    new = res
+    strip = lambda ls: sorted(x for x in ls if x.strip() and not SEC.match(x))
+    if strip(new) != strip(lines):
+        sys.exit('%s: line multiset changed; not written' % fn)
+    if new != lines:
+        print('%s: %s' % (fn, 'order differs' if check else 'sorted'))
+        if not check:
+            open(fn, 'w', encoding='utf-8').write('\n'.join(new))
+
+check = '--check' in sys.argv
+for fn in [a for a in sys.argv[1:] if a != '--check']:
+    process(fn, check)

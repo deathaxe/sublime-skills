@@ -1,0 +1,11 @@
+%YAML 1.2
+---
+# ToyPlus: Toy with vendor extensions.
+name: ToyPlus
+scope: source.toy.plus
+version: 2
+extends: Packages/Toy/Toy.sublime-syntax
+file_extensions:
+  - toyp
+
+contexts: {}

@@ -1,0 +1,344 @@
+"""stlib.py: shared helpers of the syntax test scripts (import only).
+
+Runners: a runner is a folder holding the `syntax_tests` binary and `Data/Packages`.
+`make_runner` creates one from the runner archive (env `ST_SYNTAX_TESTS_TAR`, default
+~/.cache/st-syntax-tests/st.tar.xz; downloaded from URL if missing) and fills it with
+packages: linked (read-only use) or copied (mutations). Scripts create their own runners
+below AUTO (~/.cache/st-syntax-tests/auto/<purpose>-<package>), so callers need none.
+
+Windows: `syntax_tests` is a Linux binary, so it runs inside WSL (`wsl.exe`, any Linux
+distribution with tar and xz). Runners stay on the Windows file system; extracting the
+archive, linking and removing packages and running the tests go through WSL, so the
+links are Linux symlinks the runner can follow. Files the scripts write (copies, dumps,
+mutants) use plain Windows paths.
+"""
+import collections, json, os, re, shutil, subprocess, sys, tarfile, urllib.request
+
+CACHE = os.path.expanduser(os.environ.get('ST_SYNTAX_TESTS_CACHE', '~/.cache/st-syntax-tests'))
+TAR = os.path.expanduser(os.environ.get('ST_SYNTAX_TESTS_TAR', os.path.join(CACHE, 'st.tar.xz')))
+AUTO = os.path.join(CACHE, 'auto')
+URL = 'https://download.sublimetext.com/latest/dev/linux/x64/syntax_tests'
+# Windows (also MSYS/Cygwin Pythons, which report POSIX but cannot run the Linux binary);
+# ST_SYNTAX_TESTS_WSL=1|0 forces the choice
+WINDOWS = (os.environ.get('ST_SYNTAX_TESTS_WSL') == '1' if 'ST_SYNTAX_TESTS_WSL' in os.environ
+           else os.name == 'nt' or sys.platform in ('cygwin', 'msys'))
+_wslpaths = {}
+
+
+def wsl(*cmd, check=True, timeout=None):
+    """Run a command inside WSL (Windows only)."""
+    if not shutil.which('wsl.exe'):
+        raise SystemExit('syntax_tests is a Linux binary: on Windows it needs WSL (`wsl --install`, '
+                         'then a distribution with tar and xz)')
+    p = subprocess.run(['wsl.exe', '--exec'] + list(cmd), capture_output=True, text=True,
+                       encoding='utf-8', errors='replace', timeout=timeout)
+    if check and p.returncode:
+        raise SystemExit('wsl %s: %s' % (' '.join(cmd), (p.stderr or p.stdout).strip()))
+    return p
+
+
+def to_wsl(p):
+    """The WSL path of a Windows path (which need not exist yet: its parent is translated)."""
+    p = os.path.abspath(p)
+    if p not in _wslpaths:
+        head, tail = os.path.split(p)
+        if not os.path.exists(p) and tail:
+            _wslpaths[p] = to_wsl(head).rstrip('/') + '/' + tail
+        else:
+            _wslpaths[p] = wsl('wslpath', '-a', p).stdout.strip()
+    return _wslpaths[p]
+
+
+def runner_cmd(runner):
+    """(argv, cwd) that run the tests of a runner, through WSL on Windows."""
+    if WINDOWS:
+        return ['wsl.exe', '--cd', to_wsl(runner), '--exec', './syntax_tests'], None
+    return ['./syntax_tests'], runner
+
+def usage(doc, minargs=1):
+    """Print the script's docstring for --help / -h or too few arguments."""
+    if '--help' in sys.argv or '-h' in sys.argv or len(sys.argv) <= minargs:
+        print(doc.strip())
+        sys.exit(0)
+
+
+Failure = collections.namedtuple('Failure', 'file line col aline assertion actual message')
+
+
+class Result:
+    def __init__(self, rc, out, timed_out=False):
+        self.rc, self.out, self.timed_out = rc, out, timed_out
+        self.files = re.findall(r'^Running: (\S+)', out, re.M)
+        self.load_errors = sorted(set(
+            re.findall(r'^(?:error parsing lexer|Error loading syntax file)[^\n]*', out, re.M)
+            + re.findall(r'^error: failed to load[^\n]*', out, re.M)))
+        self.failures = parse_failures(out)
+
+    @property
+    def ok(self):
+        return self.rc == 0 and not self.timed_out and not self.load_errors
+
+
+def parse_failures(out):
+    res = []
+    for block in re.split(r'\n(?=\S+syntax_test_\S+:\d+:\d+\n)', out):
+        m = re.match(r'(\S*?(syntax_test_[^:\s]+)):(\d+):(\d+)\n(error: [^\n]*)', block)
+        if not m:
+            continue
+        rows = re.findall(r'^(\d+) \| (.*)$', block, re.M)
+        aline, assertion = (int(rows[1][0]), rows[1][1]) if len(rows) > 1 else (None, '')
+        actual = [s.strip() for s in re.findall(r'^\s+\|\s*\^+ (.*)$', block.split('actual:', 1)[-1], re.M)]
+        res.append(Failure(m.group(2), int(m.group(3)), int(m.group(4)), aline, assertion.strip(),
+                           actual, m.group(5)))
+    return res
+
+
+def ensure_tar():
+    if not os.path.exists(TAR):
+        os.makedirs(os.path.dirname(TAR), exist_ok=True)
+        urllib.request.urlretrieve(URL, TAR)
+    return TAR
+
+
+def make_runner(path, link=(), copy=(), fresh_packages=True):
+    """Create a runner at `path` (extract the archive once) and install packages:
+    `link` folders are symlinked, `copy` folders copied without .git. Other packages
+    (except Default) are removed when `fresh_packages`."""
+    if not os.path.exists(os.path.join(path, 'syntax_tests')):
+        os.makedirs(path, exist_ok=True)
+        if WINDOWS:  # tar in WSL keeps the binary executable for the Linux side
+            wsl('tar', '-xJf', to_wsl(ensure_tar()), '-C', to_wsl(path), '--strip-components=1')
+        else:
+            with tarfile.open(ensure_tar()) as t:
+                for mbr in t.getmembers():
+                    parts = mbr.name.split('/', 1)
+                    if len(parts) < 2 or not parts[1]:
+                        continue
+                    mbr.name = parts[1]
+                    t.extract(mbr, path)
+    pk = os.path.join(path, 'Data', 'Packages')
+    os.makedirs(pk, exist_ok=True)
+    want = {os.path.basename(os.path.abspath(p)) for p in list(link) + list(copy)}
+    if fresh_packages:
+        for n in os.listdir(pk):
+            if n not in ('Default',) and n not in want:
+                rm(os.path.join(pk, n))
+    for p in link:
+        d = os.path.join(pk, os.path.basename(os.path.abspath(p)))
+        rm(d)
+        if WINDOWS:  # a Linux symlink, created by WSL: the runner follows it, Windows need not
+            wsl('ln', '-sfn', to_wsl(p), to_wsl(d))
+        else:
+            os.symlink(os.path.abspath(p), d)
+    for p in copy:
+        d = os.path.join(pk, os.path.basename(os.path.abspath(p)))
+        rm(d)
+        shutil.copytree(p, d, ignore=shutil.ignore_patterns('.git'), symlinks=True)
+    return path
+
+
+def rm(p):
+    if WINDOWS and os.path.lexists(p):
+        # links made by WSL are reparse points Windows tools may not remove
+        wsl('rm', '-rf', to_wsl(p))
+    elif os.path.islink(p) or os.path.isfile(p):
+        os.unlink(p)
+    elif os.path.isdir(p):
+        shutil.rmtree(p)
+
+
+def auto_runner(purpose, pkg):
+    # one runner per package path: parallel sessions on equally named packages must not share
+    import hashlib
+    p = os.path.abspath(pkg)
+    return os.path.join(AUTO, '%s-%s-%s' % (purpose, re.sub(r'\W+', '_', os.path.basename(p)),
+                                            hashlib.sha1(p.encode()).hexdigest()[:8]))
+
+
+def run(runner, timeout=900):
+    # the runner has been seen hanging in a futex wait: always run with a timeout
+    cmd, cwd = runner_cmd(runner)
+    try:
+        p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, encoding='utf-8',
+                           errors='replace', timeout=timeout)
+        return Result(p.returncode, p.stdout + p.stderr)
+    except subprocess.TimeoutExpired as e:
+        out = (e.stdout or b'').decode() if isinstance(e.stdout, bytes) else (e.stdout or '')
+        return Result(-1, out, timed_out=True)
+
+
+def short_scopes(stack, base=True):
+    """Drop the base scope (source.x / text.x) of an actual stack."""
+    s = stack.split()
+    return ' '.join(s[1:] if base and s and re.match(r'(source|text)\.', s[0]) else s)
+
+
+def summarize(res, limit=30):
+    """Compact report: status line, load errors, one line per failing assertion."""
+    out = []
+    status = 'TIMEOUT' if res.timed_out else ('ok' if res.ok else 'FAILED')
+    out.append('%s: exit %s, %d test files, %d failing assertions%s' % (
+        status, res.rc, len(res.files), len(res.failures),
+        ', %d load errors' % len(res.load_errors) if res.load_errors else ''))
+    for e in res.load_errors:
+        out.append('  LOAD ' + e[:200])
+    for f in res.failures[:limit]:
+        got = ' | '.join(short_scopes(a) for a in f.actual) or '-'
+        out.append('  %s:%d:%d  [L%s] %s  => %s' % (f.file, f.line, f.col, f.aline, f.assertion[:90], got[:160]))
+    if len(res.failures) > limit:
+        rest = collections.Counter('%s:%d' % (f.file, f.line) for f in res.failures[limit:])
+        out.append('  ... %d more on %s' % (len(res.failures) - limit,
+                                              ', '.join('%s(%d)' % kv for kv in rest.most_common(12))))
+    return '\n'.join(out)
+
+
+# --- git ---------------------------------------------------------------------
+
+def git(pkg, *args, check=True):
+    p = subprocess.run(['git', '-C', pkg] + list(args), capture_output=True, text=True)
+    if check and p.returncode:
+        raise SystemExit('git %s: %s' % (' '.join(args), p.stderr.strip()))
+    return p.stdout
+
+
+def git_prefix(pkg):
+    """Path of the package folder inside its repository ('' at the root)."""
+    return git(pkg, 'rev-parse', '--show-prefix').strip()
+
+
+def export_rev(pkg, rev, dst):
+    """Write the package folder as of `rev` to `dst` (a plain folder)."""
+    rm(dst)
+    os.makedirs(dst)
+    pre = git_prefix(pkg)
+    names = git(pkg, 'ls-tree', '-r', '--full-name', '--name-only', rev, '--', '.').split('\n')
+    for n in filter(None, names):
+        rel = n[len(pre):] if n.startswith(pre) else n
+        p = subprocess.run(['git', '-C', pkg, 'show', '%s:%s' % (rev, n)], capture_output=True)
+        if p.returncode:
+            raise SystemExit('git show %s:%s: %s' % (rev, n, p.stderr.decode().strip()))
+        data = p.stdout
+        os.makedirs(os.path.dirname(os.path.join(dst, rel)) or dst, exist_ok=True)
+        open(os.path.join(dst, rel), 'wb').write(data)
+    return dst
+
+
+def added_lines(pkg, rev, path):
+    """1-based line numbers of `path` (relative to pkg) added or changed since `rev`."""
+    d = git(pkg, 'diff', '-U0', rev, '--', path, check=False)
+    res = set()
+    for a, b in re.findall(r'^@@ -\S+ \+(\d+)(?:,(\d+))? @@', d, re.M):
+        res.update(range(int(a), int(a) + (int(b) if b != '' else 1)))
+    if not d and not git(pkg, 'ls-files', '--', path).strip():  # untracked: all lines are new
+        res = set(range(1, len(open(os.path.join(pkg, path)).read().split('\n')) + 1))
+    return res
+
+
+def test_files(pkg):
+    res = []
+    for root, dirs, files in os.walk(pkg):
+        dirs[:] = [d for d in dirs if d != '.git']
+        res += [os.path.relpath(os.path.join(root, f), pkg) for f in files if f.startswith('syntax_test_')]
+    return sorted(res)
+
+
+def comment_token(text):
+    m = re.match(r'^(\S+)\s+SYNTAX TEST', text)
+    return m.group(1) if m else '--'
+
+
+def header_syntax(text):
+    m = re.search(r'SYNTAX TEST(?: [\w-]+)* "([^"]+)"', text.split('\n', 1)[0])
+    return m.group(1) if m else None
+
+
+def needs_space(text):
+    """True when the assertions are written `<tok> ^` (MySQL `-- `: `--^` would be code)."""
+    L = text.split('\n')
+    tok = comment_token(L[0])
+    tight = re.compile(r'^\s*' + re.escape(tok) + r'(?:\^|<-)')
+    A = assertion_re(tok)
+    n_all = sum(1 for l in L[1:] if A.match(l))
+    n_tight = sum(1 for l in L[1:] if tight.match(l))
+    return n_all > 0 and n_tight * 20 < n_all  # stray `--^` lines are typos, not style
+
+
+def assertion_re(tok):
+    return re.compile(r'^\s*' + re.escape(tok) + r'\s*(?:\^|<-|@)')
+
+
+# --- scope dumps ------------------------------------------------------------------
+
+def dump(runner, syntax, text, space=False, timeout=900, ext='.txt'):
+    """Scopes of every token of every code line of a test file text.
+    Returns {'lines': [...], 'tokens': {line index: [[start, end, [scopes]], ...]}}."""
+    L = text.split('\n')
+    tok = comment_token(L[0])
+    ASSERT = assertion_re(tok)
+    pre = tok + (' ' if space else '')
+    d = os.path.join(runner, 'Data/Packages/Tok')
+    if os.path.exists(d):
+        # dumps share this folder: parallel dumps in one runner clobber each other
+        raise SystemExit('%s exists: another dump is running in this runner (or crashed: remove it)' % d)
+    os.makedirs(d)
+    out = ['%s SYNTAX TEST "%s"' % (tok, syntax)]
+    idx = []
+    for i, l in enumerate(L[1:], 1):
+        if ASSERT.match(l):
+            continue
+        out.append(l); idx.append(i)
+        if l.strip():
+            out.append(tok + ' <- xxx.bogus')
+            if len(l) > len(pre):
+                out.append(pre + '^' * (len(l) - len(pre)) + ' xxx.bogus')
+    try:
+        open(os.path.join(d, 'syntax_test_tok' + ext), 'w').write('\n'.join(out) + '\n')
+        r = run(runner, timeout).out
+    finally:
+        shutil.rmtree(d)
+    src_of = {}
+    n = 0
+    for k, l in enumerate(out[1:], 2):
+        if not ASSERT.match(l):
+            src_of[k] = idx[n]; n += 1
+    res, cur, active = {}, None, False
+    for l in r.split('\n'):
+        h = re.search(r'(\S*syntax_test_\S+):\d+:\d+$', l)
+        if h:
+            active = 'Tok/' in h.group(1); cur = None; continue
+        if not active:
+            continue
+        m = re.match(r'^(\d+) \| (.*)$', l)
+        if m:
+            k = int(m.group(1))
+            if k not in src_of:
+                k = max(x for x in src_of if x < k)
+            cur = src_of[k]; res.setdefault(cur, {}); continue
+        m = re.match(r'^\s+\|( *)(\^+)\s+(.*)$', l)
+        if m and cur is not None and 'did not match' not in l:
+            a = len(m.group(1)) - 1; b = a + len(m.group(2))
+            res[cur][a] = (a, b, m.group(3).split()[1:])
+    return {'lines': L, 'tokens': {str(k): sorted(v.values()) for k, v in res.items()}}
+
+
+def diff_summary(a, b):
+    """Changed characters per kind of change: [(count, added, removed, (line, text))]."""
+    L = a['lines']
+    kinds, ex = collections.Counter(), {}
+    for k in set(a['tokens']) | set(b['tokens']):
+        ca = {c: tuple(sc) for x, y, sc in a['tokens'].get(k, []) for c in range(x, y)}
+        cb = {c: tuple(sc) for x, y, sc in b['tokens'].get(k, []) for c in range(x, y)}
+        for c in set(ca) | set(cb):
+            sa, sb = ca.get(c, ()), cb.get(c, ())
+            if sa == sb:
+                continue
+            key = ('+' + ' '.join(x for x in sb if x not in sa), '-' + ' '.join(x for x in sa if x not in sb))
+            if key == ('+', '-'):
+                key = ('restacked (duplicate or order)', ' '.join(sa) + ' -> ' + ' '.join(sb))
+            kinds[key] += 1
+            ex.setdefault(key, (int(k) + 1, L[int(k)].strip()[:70]))
+    return [(v, key[0], key[1], ex[key]) for key, v in kinds.most_common()]
+
+
+def load_json(p):
+    return json.load(open(p))

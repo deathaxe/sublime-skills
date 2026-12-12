@@ -1,0 +1,19 @@
+# MacOS specific ignores
+.DS_Store
+
+# Windows specific ignores
+desktop.ini
+thumbs.db
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Sublime Text
+.sublime/
+*.sublime-project
+*.sublime-workspace
+
+# VS Code
+.vscode/

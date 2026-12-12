@@ -1,0 +1,9 @@
+schema_version: "1.1"
+name: toyplus-print-to-stream
+expected_outcome: |
+  ToyPlus extends the base print statement via meta_prepend (or a base hook)
+  without copying base contexts or prepending a catch-all; `to` and the stream
+  name are scoped inside meta.statement.print; ToyPlus tests are red first,
+  and Toy's tests pin that `to` stays an identifier there; runner green.
+context:
+  scaffold_script: place-files.sh
