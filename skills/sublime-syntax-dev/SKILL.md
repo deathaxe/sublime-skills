@@ -1,5 +1,5 @@
 ---
-name: sublime-syntax-developer
+name: sublime-syntax-dev
 description: "Write, refactor and audit Sublime Text .sublime-syntax definitions (YAML, version 2): adding or fixing highlighting, designing contexts and choosing scope names, extends/meta_prepend/meta_append, embedding other syntaxes, refactoring or deduplicating rules, file layout and context trees. Use for any edit of a *.sublime-syntax file; pair it with the sublime-syntax-test skill, which holds the TDD, syntax test and runner rules every change must follow."
 ---
 

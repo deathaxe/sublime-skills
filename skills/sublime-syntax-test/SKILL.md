@@ -1,11 +1,11 @@
 ---
 name: sublime-syntax-test
-description: "Write, normalize and verify Sublime Text syntax tests (syntax_test_* files) and run the syntax_tests runner: test-driven development of .sublime-syntax changes, red checks, scope dumps and dump diffs, mutation checks, assertion layout and segment-style meta assertions, generating or rewriting assertions. Use for any work on syntax_test_* files and for verifying every .sublime-syntax change (together with the sublime-syntax-developer skill)."
+description: "Write, normalize and verify Sublime Text syntax tests (syntax_test_* files) and run the syntax_tests runner: test-driven development of .sublime-syntax changes, red checks, scope dumps and dump diffs, mutation checks, assertion layout and segment-style meta assertions, generating or rewriting assertions. Use for any work on syntax_test_* files and for verifying every .sublime-syntax change (together with the sublime-syntax-dev skill)."
 ---
 
 # Sublime Text syntax tests
 
-Companion skill: `sublime-syntax-developer` (workflow, syntax file layout,
+Companion skill: `sublime-syntax-dev` (workflow, syntax file layout,
 context design, tree tools). Scope names come from its
 `references/scope-naming.md`.
 
@@ -175,7 +175,7 @@ Verification (each one call):
 ## Helper scripts
 
 In `scripts/` (run with `python3 -I`, pass paths as arguments, `--help` for
-usage); syntax tree and audit scripts live in the `sublime-syntax-developer`
+usage); syntax tree and audit scripts live in the `sublime-syntax-dev`
 skill. Everyday loop: `mkfix.py` → `runtests.py` → `redcheck.py` →
 `dumpdiff.py` → `mutate.py`.
 
