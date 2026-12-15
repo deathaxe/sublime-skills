@@ -250,6 +250,3 @@ assertion and mutation scripts live in the `sublime-syntax-test` skill.
 - `prepend_audit.py <syntax> ...` — `meta_prepend` contexts that begin with a
   catch-all and therefore shadow the base context (includes are resolved
   through the `extends` chain).
-- `bench.py <runner_dir> <package_dir> --old <rev> [--new <rev>] [--repeat N]
-  [--runs N] [--tests <glob>]` — parse-time benchmark of the package's
-  syntaxes at two revisions on the same (repeated) test input.
