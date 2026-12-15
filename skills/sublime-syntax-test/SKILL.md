@@ -5,16 +5,9 @@ description: "Write, normalize and verify Sublime Text syntax tests (syntax_test
 
 # Sublime Text syntax tests
 
-Lessons from large refactorings (SQL dialect family with an inheritance tree
-and embedding packages). Project instructions (`AGENTS.md`, `CLAUDE.md`,
-notes in the package and repository root) win where they differ.
-
 Companion skill: `sublime-syntax-developer` (workflow, syntax file layout,
 context design, tree tools). Scope names come from its
 `references/scope-naming.md`.
-
-Reference: `references/test-format.md` (test file header, assertion
-syntax), condensed from https://www.sublimetext.com/docs/syntax.html.
 
 ## TDD
 
@@ -128,35 +121,44 @@ Verification (each one call):
 
 ## Syntax test files
 
-- Assertion lines start with the comment token of the syntax; `<-` asserts the
-  column of the comment start (column 0), `^` the columns below. Column 1 cannot
-  be asserted with a two-character comment token.
-- If the comment token needs trailing whitespace (MySQL `-- `), write assertions
+- File name `syntax_test_*`; header `<comment> SYNTAX TEST [options]
+  "Packages/X/X.sublime-syntax" <end-comment>?`; options `partial-symbols`,
+  `reindent-unchanged`, `reindent-unindented`, `reindent`; several header
+  lines define several test syntaxes.
+- Assertion lines below tested line: `^` (columns under the carets),
+  `<-` (column of comment start), `@@@ local-definition|global-definition|
+  definition|reference|none` symbol tests (all symbols checked unless
+  `partial-symbols`). Selectors may contain negatives: `string - comment`.
+- If comment token needs trailing whitespace (MySQL `-- `), write assertions
   as `-- ^`; `--^` is highlighted as code and changes the fixture.
+- If present, `<end-comment>` finalizes each assertion line.
 - One empty line between fixtures. Never insert assertion lines inside
   multi-line strings, block comments or embedded code blocks (they become part
   of the fixture), nor comment lines between a code line and its assertions.
 - Do not assert scopes of embedded foreign syntaxes token by token; assert the
   embed region once (e.g. `meta.block.x source.js.embedded.x`) so the tests do
   not depend on the other package's internals.
+- Meta scopes describe syntax structure (statements, expressions, clauses, ...)
 - Cover everything: `meta.*` assertions over the whole extent of a construct,
   negative assertions (`- meta.clause.x`) right after its end and on
   look-alike tokens that must stay outside, one assertion per token with its
-  own scopes. Token assertions cover structural metas (`meta.group`); no
-  assertion implied by another.
+  own scopes.
 - Order inside an assertion group: statement metas, then clause metas, then
   tokens; each sorted by start column (`<-` first), longer ranges first on ties.
   Merge identical ranges (meta chains in scope-stack order, verified against a
-  dump; negatives appended to positives). `<-` asserts the column of `--`, so
-  ` -- <-` is column 1 — never merge it with a column-0 `<-`; a column-0
-  segment and token assertion share one `<-` line.
+  dump; negatives appended to positives). 
+— a column-0 segment and token assertion share one `<-` line.
 - Segment-style meta assertions: one line per run of columns with a uniform
-  meta stack (statement/clause scopes, metas between nested statements, metas
-  explicitly requested), negatives for metas the neighbouring segments have;
-  clause scopes are folded in:
+  meta stack (statement/clause, expression, group function-call, ... scopes,
+  metas between nested statements, metas explicitly requested), negatives for
+  metas the neighbouring segments have; clause scopes are folded in:
   ```
-  --^^^^^ meta.statement.create.sql - meta.table
-  --     ^^^^^^^^ meta.statement.create.sql meta.table.sql - meta.group
+  -- ^^ meta.statement.<type>.<lang> - meta.table
+  --   ^^^ meta.statement.<type>.<lang> meta.table.<lang> - meta.group
+  --      ^^^^ meta.statement.<type>.<lang> meta.table.<lang> meta.group.<lang>
+  --          ^^ meta.statement.<type>.<lang> meta.table.<lang> - meta.group
+  --            ^^^ meta.statement.<type>.<lang> meta.table.<lang> meta.group.<lang>
+  --               ^ - meta.statement
   ```
   A boundary after a construct ending mid-line covers the rest of the line
   (`^^^^ - meta.clause.with`). Generate segments from a scope dump; make the
