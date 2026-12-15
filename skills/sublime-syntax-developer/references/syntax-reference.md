@@ -1,38 +1,79 @@
 # .sublime-syntax reference
 
-Condensed from https://www.sublimetext.com/docs/syntax.html.
+# File format
 
-## File and header
+- YAML 1.2 without tabs
+  - escape special chars like `#`, `{`, `[`, `-`, `>`, `'`, `"`
+  - quote patterns starting with `{{variables}}` or containing `: `
+  - avoid double quoted patterns
 
-- YAML without tabs; quote patterns starting with `#`, `{`, `[`, `-`, `>`,
-  `'`, `"` or containing `: `; `main` is required.
-- Header keys: `name` (defaults to file name), `scope` (e.g. `source.c`),
-  `version` (`2` for new syntaxes; absent means 1), `extends` (path or list),
-  `hidden` (not in the menu, still embeddable), `file_extensions`,
+## File layout
+
+- **Header keys**: `name` (defaults to file name), `scope` (e.g. `source.c`),
+  `version` (`2` for new syntaxes; absent means 1), `hidden` (not in the menu,
+  still embeddable), `extends` (path or list), `file_extensions`,
   `hidden_file_extensions` (dotfiles with leading dot), `first_line_match`
-  (tested on line 1 when the extension is unknown); top-level `variables:`
-  and `contexts:`.
-- Regexes (Oniguruma) run one line at a time; leftmost match wins, then rule
-  order.
+  (tested on line 1 when extension is unknown); `contexts:` then top-level
+  `variables:` with 79-`#` line before surrounded with empty lines.
+- **Context list is a tree**: Optional `prototype` top-level dispatch,
+  followed by `main` as roots, then branches, nodes and leaf nodes, grouped in
+  sections separated by `###[ NAME ]###` lines padded with `#` to 79 chars.
+  Within a section contexts are ordered depth first: roots (not referenced
+  from the same section) alphabetically, children following the last
+  referencing parent, sibling nodes sorted alphabetically, a singular context
+  directly after its plural (`x-statement` after `x-statements`); cycles start
+  at the context referenced most from other sections; children used in several
+  sections go into a separate utility section.
+- **Sections group contexts top to bottom**: `COMMENTS`, `MERGE CONFLICTS`,
+  `ANNOTATIONS`, then sections for top-level `DECLARATIONS`, `STATEMENTS`,
+  then `EXPRESSIONS`, `CLAUSES` and helper sections like `IDENTIFIERS`,
+  `LITERALS`, `OPERATORS`, `VARIABLES`, `ILLEAGALS`, `PROTOTYPES`; each group
+  naming sub-sections like `x STATEMENTS`, `x EXPRESSIONS`.
+- Generic leaf helpers used across sections go into trailing sections
+  (`LITERALS`, `OPERATORS`, `PROTOTYPES`); contexts for illegal expressions
+  into `ILLEGALS`; lookahead-only and bailout contexts into `PROTOTYPES`; No
+  duplicate or empty sections.
+- Syntaxes follow the merged tree of all attending syntaxes in `extends`
+  chains: extensions and overrides go into the section of base syntax, ordered
+  by the merged tree; sections follow the base order and reuse base names; own
+  sections come right after the base section they follow.
+
+## Inheritance
+
+- `extends` takes single or list of parent syntaxes; several parents must
+  share a base; whole chain shares one `version`.
+- `extends` inherits `variables:` and `contexts:`, only.
+- Same-named variables override and are seen by parent contexts.
+- Same-named contexts replace the parent's unless marked
+  `meta_prepend`/`meta_append`.
+- A load error in a base syntax breaks every syntax extending it.
 
 ## Contexts
 
-- Meta items come first: `meta_scope` (includes the push/pop text),
-  `meta_content_scope` (excludes it), `meta_include_prototype: false`,
-  `clear_scopes: N|true` (applied before the meta scopes),
-  `meta_prepend`/`meta_append` (merge into the parent's same-named context).
-- `prototype` is included at the top of every context without
-  `meta_include_prototype: false`.
+- Meta items, if required, come first in given order:
+  - one of `meta_prepend`/`meta_append` (merge into the parent's same-named
+    context; no replacement)
+  - `clear_scopes: N|true` (remove `N` meta scopes from stack), 
+  - `meta_include_prototype: false` (don't include `prototype`)
+  - `meta_scope` (includes the push/pop text)
+  - `meta_content_scope` (excludes it),
+- `prototype` context is included first, implicitly
 - `include: ctx` inserts the context's match/include rules in place (meta
-  items ignored); `include: scope:source.x` includes another syntax
-  (`apply_prototype: true` brings its prototype).
+  items ignored); `include: scope:source.x` or `include: <File
+  Path>.sublime-syntax` includes another syntax (`apply_prototype: true`
+  brings its prototype); single context via `#ctx` suffix.
 - Anonymous contexts: inline lists under `push`/`set`.
+- All rules form a single regexp per context.
+- Equal regexes are deduplicated for optimal compiled syntax cache size.
 
 ## Match rules
 
-- `match`, `scope`, `captures` (group → scope).
-- `push`: name, list (last item ends on top), inline context, or
-  `Packages/X/X.sublime-syntax` (its `main`).
+- Regexes run one line at a time; leftmost match wins, then rule order.
+- Regexes without lookbehinds `(?<=x)`, `(?<!x)` or backrefs `\1`
+  use faster sregex engine, fallback to Oniguruma otherwise; try to avoid.
+- `match`, `scope`, `captures` (first match each group → scope).
+- `push`: name, list (last item ends on top), inline context; external syntax
+  via `scope:source.x` or `Packages/X/X.sublime-syntax` (its `main`), `#any-context`.
 - `pop: true|N`; `set` = pop then push (the match gets the meta scopes of
   popped and pushed contexts); `pop: N` with `push`/`embed`/`branch` acts as
   lookahead (the match does not get the popped meta scopes).
@@ -43,19 +84,16 @@ Condensed from https://www.sublimetext.com/docs/syntax.html.
   <branch_point>` rewinds to the next alternative, at most 128 lines back;
   no-op if the branch point is no longer on the stack.
 - `with_prototype`: rules injected into every context of the pushed syntax,
-  usually a lookahead pop at the closing delimiter (`(?=</script>)`).
+  usually a lookahead pop at the closing delimiter (`(?=</script>)`),
+  ignores `meta_include_prototype`; avoid if possible.
 - Popping rules may use backreferences to the pushing match (`^\1;`,
   heredocs).
+- line blindness: `\s` can't look beyond current line.
 
-## Variables and inheritance
+## Variables
 
 - `{{name}}` in regexes; variables may reference variables; only
   `{{[A-Za-z0-9_]+}}` is substituted.
-- `extends` inherits `variables` and `contexts` only (not `name`, `scope`,
-  `file_extensions`, ...). Same-named variables override and are seen by
-  parent contexts; same-named contexts replace the parent's unless marked
-  `meta_prepend`/`meta_append`. Several parents must share a base; the whole
-  chain shares one `version`.
 
 ## Version 2 fixes (vs 1)
 
@@ -65,6 +103,3 @@ Condensed from https://www.sublimetext.com/docs/syntax.html.
 4. The `escape` match no longer gets the embedding context's meta scopes.
 5. Pushing several contexts with `clear_scopes` applies them correctly.
 6. Captures are kept when a lower-numbered group matches after a higher one.
-
-Syntax test files: see the `sublime-syntax-test` skill
-(`references/test-format.md`).
