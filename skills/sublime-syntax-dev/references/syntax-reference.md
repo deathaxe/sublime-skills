@@ -20,10 +20,13 @@
   sections separated by `###[ NAME ]###` lines padded with `#` to 79 chars.
   Within a section contexts are ordered depth first: roots (not referenced
   from the same section) alphabetically, children following the last
-  referencing parent, sibling nodes sorted alphabetically, a singular context
-  directly after its plural (`x-statement` after `x-statements`); cycles start
+  referencing parent, sibling nodes sorted alphabetically; cycles start
   at the context referenced most from other sections; children used in several
   sections go into a separate utility section.
+- **Singular contexts follow their plural pendants**: a context named like
+  the singular of another (`x-statement` of `x-statements`, `x-query` of
+  `x-queries`, `x-index` of `x-indexes`) sits directly after it, in its
+  section, even if other contexts reference it first or from other sections.
 - **Sections group contexts top to bottom**: `COMMENTS`, `MERGE CONFLICTS`,
   `ANNOTATIONS`, then sections for top-level `DECLARATIONS`, `STATEMENTS`,
   then `EXPRESSIONS`, `CLAUSES` and helper sections like `IDENTIFIERS`,

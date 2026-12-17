@@ -150,7 +150,9 @@ References (read when needed):
   right after the host context. Dialects extend it via `meta_prepend` with specific rules.
 - **Context names**: singular if the context pops or `set`s (own rules or
   included `else-pop`, `*-end`, `pop-before-*`; loops are `*-list`), plural for
-  rule collections that only match and push (`*-clauses`, `*-keywords`);
+  rule collections that only match and push (`*-clauses`, `*-keywords`),
+  each singular directly after its plural pendant (`x-string` after
+  `x-strings`; `tree_sort.py` places, `tree_audit.py` checks it);
   exempt `main`, prototypes, expression collections ending their includer via
   a bailout, keyword-named contexts (`maybe-rows`) and actions (`else-pop`,
   `immediately-pop`). Prefixes: language/dialect first, then `inside-` for
@@ -247,10 +249,13 @@ assertion and mutation scripts live in the `sublime-syntax-test` skill.
 - `duprules.py <base.sublime-syntax> [dialect.sublime-syntax ...]` — identical rules
   repeated in several contexts (and dialect rules duplicating base rules).
 - `tree_audit.py <syntax> ...` — duplicate/empty sections and contexts defined
-  before all of their referencing contexts (child before parent).
+  before all of their referencing contexts (child before parent), singular
+  contexts not directly after their plural pendant.
 - `tree_sort.py [--check] <syntax> ...` — sort contexts per section depth first,
-  siblings alphabetically, using the merged tree of the `extends` chain; moves
-  extensions into the section of their base context (pure reordering, checked).
+  siblings alphabetically, singulars directly after their plural pendant, using
+  the merged tree of the `extends` chain; moves extensions into the section of
+  their base context, singulars into that of their plural (pure reordering,
+  checked).
 - `ctxmove.py <syntax> ctx@after:other | ctx@section-start:NAME |
   ctx@section-end:NAME ...` — move context blocks (pure reordering, checked).
 - `sectionsort.py [--check] <syntax> <prefix>...` — sort contiguous runs of

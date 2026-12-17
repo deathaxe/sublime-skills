@@ -11,6 +11,9 @@ Reports
   (child before parent; a plural counts as parent of its singular), unless
   referenced from another section
   (then the order between sections decides)
+- singular contexts not directly after their plural (`x-statement` after
+  `x-statements`, `x-query` after `x-queries`, `x-index` after `x-indexes`)
+  or in another section
 - contexts not referenced within the file (roots other than main/prototype;
   normal for meta_prepend/meta_append extensions and hook contexts of a base)
 """
@@ -19,6 +22,13 @@ if len(sys.argv) < 2 or sys.argv[1] in ('-h', '--help'):
     print(__doc__.strip()); sys.exit(0)
 
 REF = re.compile(r'^\s*(?:-\s+)?(?:include|push|set|embed|escape_captures)?:?\s*(?:-\s+)?([a-z][\w-]*)\s*$')
+
+def singular_of(name, names):
+    """the singular pendant of a plural context name among names, or None"""
+    for cut, add, tail in ((1, '', 's'), (2, '', 'es'), (3, 'y', 'ies')):
+        if name.endswith(tail) and name[:-cut] + add in names and name[:-cut] + add != name:
+            return name[:-cut] + add
+    return None
 
 def parse(fn):
     lines = open(fn, encoding='utf-8').read().split('\n')
@@ -72,8 +82,9 @@ for fn in sys.argv[1:]:
         for r in c['refs']:
             parents[r].add(n)
         # a singular context follows its plural (`x-statement` after `x-statements`)
-        if n.endswith('s') and n[:-1] in ctxs and ctxs[n[:-1]]['sec'] == c['sec']:
-            parents[n[:-1]].add(n)
+        s = singular_of(n, ctxs)
+        if s and ctxs[s]['sec'] == c['sec']:
+            parents[s].add(n)
     bad = []
     for n, c in ctxs.items():
         ps = parents[n]
@@ -89,3 +100,12 @@ for fn in sys.argv[1:]:
     print('  child before parent (same section): %d' % len(bad))
     for l, n, p, pl, s in bad:
         print('    L%-5d %-40s first parent %s (L%d) [%s]' % (l, n, p, pl, s))
+    names = list(ctxs)
+    apart = []
+    for i, n in enumerate(names):
+        s = singular_of(n, ctxs)
+        if s and (ctxs[s]['sec'] != ctxs[n]['sec'] or names.index(s) != i + 1):
+            apart.append((ctxs[s]['line'], s, n, ctxs[n]['line']))
+    print('  singular not directly after its plural: %d' % len(apart))
+    for l, s, n, pl in apart:
+        print('    L%-5d %-40s plural %s (L%d)' % (l, s, n, pl))

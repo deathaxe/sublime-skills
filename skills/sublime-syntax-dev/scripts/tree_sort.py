@@ -17,7 +17,9 @@ Order of the merged tree, per section:
   references via include/push/set/embed), siblings sorted alphabetically,
   each child followed by its own subtree
 - a singular context directly follows its plural (`x-statement` after
-  `x-statements`), as its first child
+  `x-statements`, `x-query` after `x-queries`, `x-index` after `x-indexes`),
+  as its first child, also when other contexts reference it first; it moves
+  into the section of its plural
 - a context referenced by several parents follows the first one placed;
   references into other sections do not count
 - contexts only reachable through cycles are added as roots, starting with the
@@ -76,6 +78,23 @@ def refs_of(chunk):
                 out.append(m.group(1)); continue
             in_list = False
     return out
+
+def singular_of(name, names):
+    """the singular pendant of a plural context name among names, or None"""
+    for cut, add in ((1, ''), (2, ''), (3, 'y')):
+        tail = {1: 's', 2: 'es', 3: 'ies'}[cut]
+        if name.endswith(tail) and name[:-cut] + add in names and name[:-cut] + add != name:
+            return name[:-cut] + add
+    return None
+
+def plurals(names):
+    """singular -> its plural pendant"""
+    res = {}
+    for n in sorted(names):
+        s = singular_of(n, names)
+        if s and s not in res:
+            res[s] = n
+    return res
 
 def is_extension(chunk):
     return any(re.match(r'^\s+- meta_(?:prepend|append):\s*true', l) for l in chunk)
@@ -155,6 +174,9 @@ def merged(fn):
             else:
                 model[name] = {'sec': sec, 'refs': refs, 'pos': pos}
                 pos += 1
+    # a singular context lives in the section of its plural
+    for s, p in plurals(set(model)).items():
+        model[s]['sec'] = model[p]['sec']
     return model, sec_order, chain[-1]
 
 def tree_order(model):
@@ -172,11 +194,13 @@ def tree_order(model):
         bysec.setdefault(owner[n], set()).add(n)
     for sec, members in bysec.items():
         children = {n: sorted({r for r in model[n]['refs'] if r in members} - {n}) for n in members}
-        # a singular context (`x-statement`) directly follows its plural (`x-statements`)
+        # a singular context (`x-statement`) directly follows its plural (`x-statements`):
+        # only its plural places it
+        plural = {s: p for s, p in plurals(members).items()}
         for n in members:
-            s = n[:-1]
-            if n.endswith('s') and s in members:
-                children[n] = [s] + [c for c in children[n] if c != s]
+            children[n] = [c for c in children[n] if plural.get(c, n) == n]
+        for s, p in plural.items():
+            children[p] = [s] + [c for c in children[p] if c != s]
         referenced = {c for n in members for c in children[n]}
         order, seen = [], set()
         def visit(n):
@@ -191,7 +215,10 @@ def tree_order(model):
         for r in sorted(members - referenced, key=lambda n: ({'prototype': 0, 'main': 1}.get(n, 2), n)):
             visit(r)
         while members - seen:
-            visit(min(members - seen, key=lambda n: (-external.get(n, 0), model[n]['pos'])))
+            n = min(members - seen, key=lambda n: (-external.get(n, 0), model[n]['pos']))
+            while n in plural and plural[n] not in seen:  # never a singular before its plural
+                n = plural[n]
+            visit(n)
         for i, n in enumerate(order):
             rank[n] = i
     return rank
@@ -216,11 +243,12 @@ def process(fn, check):
     headers = {sec: h for h, sec, body in syn.secs}
     leads = {}
     content = {sec: [] for sec in file_secs}
+    singulars = plurals(set(model))
     for h, sec, body in syn.secs:
         lead, blocks = split_blocks(body)
         leads[sec] = lead if blocks else body
         for name, chunk in blocks:
-            target = model[name]['sec'] if name in base_names else sec
+            target = model[name]['sec'] if name in base_names or name in singulars else sec
             if target != sec:
                 print('%s: %s moves from [%s] to [%s]' % (fn, name, sec, target))
             content.setdefault(target, []).append((name, chunk))
