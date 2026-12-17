@@ -31,7 +31,10 @@
   `ANNOTATIONS`, then sections for top-level `DECLARATIONS`, `STATEMENTS`,
   then `EXPRESSIONS`, `CLAUSES` and helper sections like `IDENTIFIERS`,
   `LITERALS`, `OPERATORS`, `VARIABLES`, `ILLEGALS`, `PROTOTYPES`; each group
-  naming sub-sections like `x STATEMENTS`, `x EXPRESSIONS`.
+  naming sub-sections like `x STATEMENTS`, `x EXPRESSIONS`, `x CLAUSES`.
+  Clauses shared by several statements (`x-clauses` with their parts and
+  values) go into their own `x CLAUSES` section (alphabetical within the
+  group), not into `EXPRESSIONS` or `TYPES`.
 - Generic leaf helpers used across sections go into trailing sections
   (`LITERALS`, `OPERATORS`, `PROTOTYPES`); contexts for illegal expressions
   into `ILLEGALS`; lookahead-only and bailout contexts into `PROTOTYPES`; No

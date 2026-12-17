@@ -85,6 +85,12 @@ References (read when needed):
   having the construct include its tree in a `meta_prepend` of the dispatcher.
   No empty switch-off contexts (`ctx: []`) for them: those silently activate
   base additions in syntaxes lacking them.
+- **Shared rules may be lenient.** A shared rule may accept parts a derived
+  syntax lacks (an optional clause like `IF EXISTS`, an extra option) as long
+  as that causes no conflict or bug there: no token of a valid construct is
+  taken, no ambiguity with the syntax's own rules, no wrong scope on valid
+  code. Prefer one shared rule to strict per-syntax copies; whole statements
+  and clause trees stay opt-in (rule above).
 - **A `meta_prepend` must extend, not replace.** Never prepend a catch-all
   (`(?=\S)`, `''` with `set`/`pop`, `else-pop`, or an include leading to one): it
   shadows every base rule, base changes silently stop applying. Prepend specific
