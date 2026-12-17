@@ -85,7 +85,8 @@ def parse_failures(out):
         m = re.match(r'(\S*?(syntax_test_[^:\s]+)):(\d+):(\d+)\n(error: [^\n]*)', block)
         if not m:
             continue
-        rows = re.findall(r'^(\d+) \| (.*)$', block, re.M)
+        # line numbers are right-aligned: ` 9 | code` above `10 | assertion`
+        rows = re.findall(r'^\s*(\d+) \| (.*)$', block, re.M)
         aline, assertion = (int(rows[1][0]), rows[1][1]) if len(rows) > 1 else (None, '')
         actual = [s.strip() for s in re.findall(r'^\s+\|\s*\^+ (.*)$', block.split('actual:', 1)[-1], re.M)]
         res.append(Failure(m.group(2), int(m.group(3)), int(m.group(4)), aline, assertion.strip(),
@@ -308,7 +309,7 @@ def dump(runner, syntax, text, space=False, timeout=900, ext='.txt'):
             active = 'Tok/' in h.group(1); cur = None; continue
         if not active:
             continue
-        m = re.match(r'^(\d+) \| (.*)$', l)
+        m = re.match(r'^\s*(\d+) \| (.*)$', l)  # right-aligned line numbers
         if m:
             k = int(m.group(1))
             if k not in src_of:

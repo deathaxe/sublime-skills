@@ -10,12 +10,13 @@ a name; stay consistent within the syntax family.
 - Suffix = syntax name (`keyword.control.python`); borrowed scopes keep
   theirs (conflict markers `.diff`); embedded code
   `source.<lang>.embedded.<suffix>` / `text.html.embedded.<suffix>`.
-- Derived syntaxes (`extends`): reserved keywords shared by several syntaxes
-  of a family (dialects, files) carry the base syntax's suffix, whether a
+- Derived syntaxes (`extends`): reserved keywords (symbol operators
+  included) shared by several syntaxes of a family (dialects, files) carry the base syntax's suffix, whether a
   base or a dialect rule matches them (`keyword.other.ddl.sql`, also in
   PostgreSQL); only keywords unique to one derived syntax get its own suffix
-  (`keyword.other.ddl.psql`). A keyword a second dialect gains switches to
-  the base suffix; prefer moving its rule or word list into the base.
+  (`keyword.other.ddl.psql`); a rule matching both takes the base suffix.
+  A keyword a second dialect gains switches to the base suffix; prefer
+  moving its rule or word list into the base.
 - The suffix never justifies a separate rule; both halves of a pair carry
   one suffix (a begin rule whose end is a base helper uses the base suffix).
   When a derived syntax reuses a base rule the base suffix appears: accept
