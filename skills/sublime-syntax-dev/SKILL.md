@@ -47,8 +47,9 @@ References (read when needed):
    listed explicitly.
 4. Work test-driven (TDD, `sublime-syntax-test`). Run the fast runner after
    each edit batch, the full runner before finishing, both through
-   `runtests.py`; audit touched syntaxes with `prepend_audit.py`,
-   `duprules.py`, `tree_audit.py`, `tree_sort.py --check`.
+   `runtests.py` (runners: `mkrunner.py`); audit touched syntaxes with
+   `prepend_audit.py`, `duprules.py`, `tree_audit.py`, `tree_sort.py
+   --check`.
 5. Report what changed, tests added or changed (with reasons), fast and full
    runner results, open items. No commits, pushes or PRs unless asked. Asked
    to commit fixes individually: one commit per fix with its syntax change,
@@ -74,7 +75,9 @@ References (read when needed):
 ## Context design
 
 - **Inheritance (`extends`)**: dialects extend base contexts with
-  `meta_prepend`/`meta_append`. Avoid wholesale overrides.
+  `meta_prepend`/`meta_append`. Avoid wholesale overrides. Keywords shared
+  by several dialects keep the base scope suffix, only keywords unique to
+  one dialect get its suffix (`references/scope-naming.md`).
 - **Optional features are opt-in, not switched off**: a construct only some
   derived syntaxes have, keeps its context tree in the base, but the base
   dispatcher includes only what every derived syntax has; derived syntaxes
@@ -91,8 +94,8 @@ References (read when needed):
   there, and let dialects prepend specific rules to the hook.
 - **Replacing wholesale overrides**: mark the override `meta_prepend: true`, then
   diff all fixture scopes. Express remaining differences as variables (differing
-  patterns), hook contexts in base chains (with their own `else-pop`), empty
-  switch-off contexts, or `set` chains so a dialect construct ends on its own.
+  patterns), hook contexts in base chains (with their own `else-pop`), opt-in
+  includes (see above), or `set` chains so a dialect construct ends on its own.
   Delete contexts left with nothing but `meta_prepend`/`meta_append`.
 - **Never repeat a rule** in several contexts: move it into a dedicated, named
   context (`group-end`, `pop-before-terminator`, `function-call-arguments-end`,
@@ -141,19 +144,23 @@ References (read when needed):
   keyword pushes a new instance (via the generic expressions it includes), so
   the inner end never closes the outer construct. Test nested instances and a
   missing end.
-- One argument context per host context, shared by sibling keywords
-  (e.g. WITH/WITHOUT), named `maybe-<host>-<keyword>-clause-arg-list`, placed
+- One argument context per clause, shared by sibling keywords
+  (e.g. WITH/WITHOUT), named `inside-<host>-<keyword>-clause`, placed
   right after the host context. Dialects extend it via `meta_prepend` with specific rules.
 - **Context names**: singular if the context pops or `set`s (own rules or
   included `else-pop`, `*-end`, `pop-before-*`; loops are `*-list`), plural for
   rule collections that only match and push (`*-clauses`, `*-keywords`);
   exempt `main`, prototypes, expression collections ending their includer via
   a bailout, keyword-named contexts (`maybe-rows`) and actions (`else-pop`,
-  `immediately-pop`). Prefixes: language/dialect first, then `maybe-` for
-  every context ending with `else-pop` (directly or via its last include),
-  else `expect-` (required part) or `inside-` (after an opening bracket);
-  suffixes `-meta`, `-end`. Function arguments `<function>-argument-list` +
-  `inside-<function>-argument-list`.
+  `immediately-pop`). Prefixes: language/dialect first, then `inside-` for
+  the content after an opening keyword or bracket (`inside-<x>-statement`,
+  `inside-<host>-<keyword>-clause`, `inside-<name>-group`), also when it
+  ends with `else-pop`; `maybe-` for other contexts ending with `else-pop`
+  (optional parts, directly or via the last include); `expect-` only for
+  contexts that always consume a token: no `else-pop`, anything else falls
+  back to a rule scoping it `invalid.illegal.*` (a required name ending with
+  `else-pop` is `maybe-<x>-name`); suffixes `-meta`, `-end`. Function
+  arguments `<function>-argument-list` + `inside-<function>-argument-list`.
   Name constructs after their grammar production (BNF: `with-list-element`,
   `query-name`). Rename with a global map applied to headers and references
   only (not regexes, URLs), check collisions and dangling references,

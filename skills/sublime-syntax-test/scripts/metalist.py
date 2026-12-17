@@ -8,7 +8,10 @@ part after `meta.` matches (e.g. 'statement|clause|function|block').
 
   metacover.py t.sql d.json --metas $(metalist.py *.sublime-syntax --exclude 'statement|clause')
 """
-import re, sys
+import os, re, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import stlib
+stlib.usage(__doc__)
 argv = sys.argv[1:]
 ex = argv[argv.index('--exclude') + 1] if '--exclude' in argv else None
 files = [a for k, a in enumerate(argv) if a != '--exclude' and (k == 0 or argv[k - 1] != '--exclude')]

@@ -12,6 +12,8 @@ All operations are checked before the file is written (pure reordering:
 the multiset of lines stays the same).
 """
 import re, sys
+if len(sys.argv) < 2 or sys.argv[1] in ('-h', '--help'):
+    print(__doc__.strip()); sys.exit(0)
 
 HDR = re.compile(r'^  ([\w-]+):')
 SEC = re.compile(r'^###\[\s*(.*?)\s*\]#*\s*$')

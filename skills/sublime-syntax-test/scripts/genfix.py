@@ -1,11 +1,25 @@
-# genfix.py <dump.json> <first fixture line index> <n lines> [--mysql]  -> assertion groups on stdout
-import json, sys, re
-d = json.load(open(sys.argv[1])); first = int(sys.argv[2]); n = int(sys.argv[3]); mysql = '--mysql' in sys.argv
+#!/usr/bin/env python3
+"""genfix.py <dump.json> <first fixture line index> <n lines> [--comment TOK] [--space-after-comment]
+
+Assertion groups (uniform-meta segments, then tokens) for fixture lines of a fulldump.py
+dump, on stdout. --comment: the test file's comment token (default `--`);
+--space-after-comment (alias --mysql): assertions are written `<tok> ^`. Generated
+assertions lock in current behaviour: review every scope before inserting them.
+"""
+import json, os, re, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import stlib
+stlib.usage(__doc__, 3)
+argv = sys.argv[1:]
+TOK = argv[argv.index('--comment') + 1] if '--comment' in argv else '--'
+pos = [x for k, x in enumerate(argv) if not x.startswith('--') and (k == 0 or argv[k - 1] != '--comment')]
+d = json.load(open(pos[0])); first = int(pos[1]); n = int(pos[2])
+mysql = '--mysql' in argv or '--space-after-comment' in argv
 SEGRE = re.compile(r'^(?:meta\.statement|meta\.clause|meta\.function(?:\.|$)|meta\.block(?:\.|$)|meta\.table(?:\.|$))')
 SKIPRE = re.compile(r'^(?:source\.|meta\.group(?:\.|$)|meta\.function-call(?:\.|$))')
 isseg = lambda t: bool(SEGRE.match(t))
-lead = '-- ' if mysql else '--'
-minc = 3 if mysql else 2
+lead = TOK + ' ' if mysql else TOK
+minc = len(lead)
 out = []
 for k in range(first, first + n):
     src = d['lines'][k]; out.append(src)
@@ -35,8 +49,8 @@ for k in range(first, first + n):
         for t in sorted(nb, key=lambda t: (not t.startswith('meta.statement'), t)):
             if t in v: continue
             # negative selectors match by prefix: skip metas extended by this segment
-            if any(x.startswith(re.sub(r'\.(?:sql|psql|tsql|mysql|cql)$', '', t) + '.') for x in v): continue
-            base = re.sub(r'\.(?:sql|psql|tsql|mysql|cql)$', '', t)
+            base = re.sub(r'\.[\w-]+$', '', t)  # drop the syntax suffix
+            if any(x.startswith(base + '.') for x in v): continue
             if base.startswith('meta.statement') and not any(x.startswith('meta.statement') for x in v): continue
             if base.startswith('meta.statement') and base.count('.') < 2: continue
             if base not in extra: extra.append(base)
@@ -67,7 +81,7 @@ for k in range(first, first + n):
         tokl.append((xs, ye, ' '.join(own)))
     # merge adjacent identical token scopes split by the dump at whitespace
     merged = [list(t) for t in tokl]
-    if col0: out.append(('-- <- ' + col0[0] + ' ' + col0[1]).rstrip())
+    if col0: out.append((TOK + ' <- ' + col0[0] + ' ' + col0[1]).rstrip())
     out += segl
     out += [lead + ' ' * (xs - minc) + '^' * (ye - xs) + ' ' + s for xs, ye, s in merged]
 print('\n'.join(out))

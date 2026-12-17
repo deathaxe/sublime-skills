@@ -1,13 +1,19 @@
-"""testsections.py <test file> <syntax name> <orig dump.json> <out file> [--mysql]
+#!/usr/bin/env python3
+"""testsections.py <test file> <syntax> <orig dump.json> <out file> [--space-after-comment]
 
-Syntax name e.g. "MySQL" (Packages/SQL/<name>.sublime-syntax); the original dump comes from
-fulldump.py; RUNNER below points to the runner folder.
+SQL test files only (`--` comments, SQL object names). <syntax> is the path used in the
+test header, or a bare name like "MySQL" for Packages/SQL/<name>.sublime-syntax; the
+original dump comes from fulldump.py; env SYNTAX_TESTS_RUNNER names the runner folder.
+--space-after-comment (alias --mysql): assertions are written `-- ^`.
 
 Reorganize a syntax test file into statement sections (alphabetical), keeping
 every fixture block whose scopes depend on its predecessor together with it.
 Iterates: rebuild -> full scope dump -> merge blocks whose scopes changed.
 """
 import json, os, re, subprocess, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import stlib
+stlib.usage(__doc__, 4)
 
 
 ASSERT = re.compile(r'^\s*--\s*(?:\^|<-)')
@@ -152,14 +158,15 @@ def build(lines, head, groups, orig):
 
 def dump(path, syntax, outp, mysql):
     args = ['python3', '-I', FULLDUMP] + (['--space-after-comment'] if mysql else [])
-    subprocess.run(args + [RUNNER, f'Packages/SQL/{syntax}.sublime-syntax', path, outp],
+    syn = syntax if '/' in syntax else f'Packages/SQL/{syntax}.sublime-syntax'
+    subprocess.run(args + [RUNNER, syn, path, outp],
                    check=True, capture_output=True, cwd=os.path.dirname(RUNNER))
     return json.load(open(outp))['tokens']
 
 
 def main():
     tf, syntax, odump, outf = (os.path.abspath(a) if i != 1 else a for i, a in enumerate(sys.argv[1:5]))
-    mysql = '--mysql' in sys.argv
+    mysql = '--mysql' in sys.argv or '--space-after-comment' in sys.argv
     lines = open(tf).read().split('\n')
     while lines and not lines[-1].strip():
         lines.pop()

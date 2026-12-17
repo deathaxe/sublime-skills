@@ -1,19 +1,29 @@
-"""normtests.py <testfile> [dump.json] [--write]: sort, group, dedupe and merge syntax test assertions
+#!/usr/bin/env python3
+"""normtests.py <testfile> [dump.json] [--segments] [--space-after-comment] [--write]
+
+Sort, group, dedupe and merge syntax test assertions (stdout unless --write).
 
 Groups: meta.statement (incl. negatives), meta.clause, tokens; each sorted by start column
 (<- first), longer ranges first on equal start. Identical ranges are merged:
 positive + negative-only selectors, and meta.statement/meta.clause chains (ordered by the
 real scope stack from the dump). Requires the dump for stack-ordered merges.
+--segments writes statement assertions as uniform-meta segments (rewrites every group).
+--space-after-comment (alias --mysql): assertions are written `<tok> ^`. The comment token
+comes from the test file header.
 """
-import json, re, sys
+import json, os, re, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import stlib
+stlib.usage(__doc__)
 args = [a for a in sys.argv[1:] if not a.startswith('--')]
 WRITE = '--write' in sys.argv
 SEGMENTS = '--segments' in sys.argv
-MYSQL = '--mysql' in sys.argv
+MYSQL = '--mysql' in sys.argv or '--space-after-comment' in sys.argv
 tf = args[0]
 dump = json.load(open(args[1])) if len(args) > 1 else None
 L = open(tf).read().split('\n')
-A = re.compile(r'^(\s*--\s*)(\^+|<-)(\s*)(.*?)\s*$')
+TOK = stlib.comment_token(L[0])
+A = re.compile(r'^(\s*' + re.escape(TOK) + r'\s*)(\^+|<-)(\s*)(.*?)\s*$')
 
 def split_sel(sel):
     """-> (positive chain list, [negative chains])"""
@@ -213,12 +223,12 @@ while i < len(L):
     for n, l in enumerate(group):
         m = A.match(l)
         pre, mark, sp, sel = m.groups()
-        rng = ('L', pre.index('-')) if mark == '<-' else (len(pre), len(pre) + len(mark))
+        rng = ('L', pre.index(TOK)) if mark == '<-' else (len(pre), len(pre) + len(mark))
         items.append(dict(pre=pre, mark=mark, sel=sel, rng=rng, n=n))
     stats['groups'] += 1
     if SEGMENTS:
         def prefix(col):
-            base = '-- ' if MYSQL and col >= 3 else '--'
+            base = TOK + ' ' if MYSQL and col >= len(TOK) + 1 else TOK
             return base + ' ' * (col - len(base))
         items = segment_group(src, items, prefix)
     # dedupe

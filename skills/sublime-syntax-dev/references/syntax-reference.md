@@ -27,7 +27,7 @@
 - **Sections group contexts top to bottom**: `COMMENTS`, `MERGE CONFLICTS`,
   `ANNOTATIONS`, then sections for top-level `DECLARATIONS`, `STATEMENTS`,
   then `EXPRESSIONS`, `CLAUSES` and helper sections like `IDENTIFIERS`,
-  `LITERALS`, `OPERATORS`, `VARIABLES`, `ILLEAGALS`, `PROTOTYPES`; each group
+  `LITERALS`, `OPERATORS`, `VARIABLES`, `ILLEGALS`, `PROTOTYPES`; each group
   naming sub-sections like `x STATEMENTS`, `x EXPRESSIONS`.
 - Generic leaf helpers used across sections go into trailing sections
   (`LITERALS`, `OPERATORS`, `PROTOTYPES`); contexts for illegal expressions

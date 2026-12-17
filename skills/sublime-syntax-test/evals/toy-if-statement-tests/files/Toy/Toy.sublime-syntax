@@ -8,6 +8,7 @@ file_extensions:
   - toy
 
 contexts:
+
   prototype:
     - include: comments
 
@@ -57,7 +58,7 @@ contexts:
       push:
         - let-statement-meta
         - maybe-let-assignment
-        - expect-variable-name
+        - maybe-variable-name
 
   let-statement-meta:
     - meta_include_prototype: false
@@ -74,7 +75,7 @@ contexts:
     - include: pop-before-statement-end
     - include: expressions
 
-  expect-variable-name:
+  maybe-variable-name:
     - match: '{{identifier}}'
       scope: variable.other.readwrite.toy
       pop: 1
@@ -90,16 +91,16 @@ contexts:
         - print-statement-meta
         - inside-print-statement
 
-  print-statement-meta:
-    - meta_include_prototype: false
-    - meta_scope: meta.statement.print.toy
-    - include: immediately-pop
-
   inside-print-statement:
     - include: pop-before-statement-end
     - match: ','
       scope: punctuation.separator.sequence.toy
     - include: expressions
+
+  print-statement-meta:
+    - meta_include_prototype: false
+    - meta_scope: meta.statement.print.toy
+    - include: immediately-pop
 
 ###[ EXPRESSIONS ]#############################################################
 

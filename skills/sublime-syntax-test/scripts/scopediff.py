@@ -3,12 +3,14 @@
 (fulldump output). --summary: count changed characters per kind of change (scopes added, removed
 or reordered, e.g. a duplicate meta scope dropped) with an example line each, to review a
 behaviour change at a glance."""
-import json, sys
+import json, os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import stlib
+stlib.usage(__doc__, 2)
 a, b = (json.load(open(p)) for p in sys.argv[1:3])
 L = a['lines']
 assert L == b['lines'], 'dumps of different files'
 if '--summary' in sys.argv:
-    import os
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import stlib
     rows = stlib.diff_summary(a, b)

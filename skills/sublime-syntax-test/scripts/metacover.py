@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""metacover.py <testfile> <dump.json> --metas <scope,...> [--mysql] [--fill [--write]]
+"""metacover.py <testfile> <dump.json> --metas <scope,...> [--space-after-comment] [--fill [--write]]
 
 Coverage of meta scopes in segment assertions:
 - lists fixture columns that carry one of the metas but no positive assertion naming it
-  (comment tokens and unassertable columns are skipped: column 1, and 2 with `--mysql`,
+  (comment tokens and unassertable columns are skipped: column 1, and 2 with `--space-after-comment`,
   i.e. a comment token needing a trailing space);
 - lists stacked duplicates of a meta (`meta.x meta.x`, or two of the given metas nested
   where none should be): positive assertions pass on them, pin the fix with a negative
@@ -13,7 +13,10 @@ Coverage of meta scopes in segment assertions:
   nearest statement segment of the fixture line; prints what it did and what it could not
   resolve (stdout gets the file unless `--write`). Review the result.
 """
-import collections, json, re, sys
+import collections, json, os, re, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import stlib
+stlib.usage(__doc__, 2)
 
 argv = sys.argv[1:]
 MYSQL = '--mysql' in argv or '--space-after-comment' in argv

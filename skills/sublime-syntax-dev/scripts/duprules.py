@@ -5,6 +5,8 @@ Identical rules (same match, scope, captures, actions) used in several contexts,
 within a file and, for derived syntaxes, duplicating rules of the base file.
 """
 import collections, json, re, sys
+if len(sys.argv) < 2 or sys.argv[1] in ('-h', '--help'):
+    print(__doc__.strip()); sys.exit(0)
 import yaml
 
 def load(path):

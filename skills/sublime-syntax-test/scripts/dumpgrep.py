@@ -12,6 +12,9 @@ an example line: the inventory before a scope change across many rules.
   dumpgrep.py *.json --word 'select|insert|update|delete' --scope '^(constant|storage)'
 """
 import collections, json, os, re, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import stlib
+stlib.usage(__doc__)
 argv = sys.argv[1:]
 def opt(n):
     return argv[argv.index(n) + 1] if n in argv else None

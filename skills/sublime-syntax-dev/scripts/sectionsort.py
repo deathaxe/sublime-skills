@@ -8,6 +8,8 @@ first contiguous run per prefix is sorted (a foreign section ends it). Pure
 reordering: run tree_sort.py --check and compare a scope dump afterwards.
 """
 import re, sys
+if len(sys.argv) < 2 or sys.argv[1] in ('-h', '--help'):
+    print(__doc__.strip()); sys.exit(0)
 argv = sys.argv[1:]
 check = '--check' in argv
 argv = [a for a in argv if a != '--check']

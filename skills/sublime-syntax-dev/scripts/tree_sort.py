@@ -12,7 +12,7 @@ are the base sections plus the dialect's own sections.
 
 Order of the merged tree, per section:
 - roots (contexts not referenced by another context of the same section) are
-  sorted alphabetically
+  sorted alphabetically, after `prototype` and `main`
 - every context is followed by its children (contexts of the same section it
   references via include/push/set/embed), siblings sorted alphabetically,
   each child followed by its own subtree
@@ -187,7 +187,8 @@ def tree_order(model):
                     continue
                 seen.add(x); order.append(x)
                 stack += [c for c in reversed(children[x]) if c not in seen]
-        for r in sorted(members - referenced):
+        # `prototype`, then `main` lead the roots (see references/syntax-reference.md)
+        for r in sorted(members - referenced, key=lambda n: ({'prototype': 0, 'main': 1}.get(n, 2), n)):
             visit(r)
         while members - seen:
             visit(min(members - seen, key=lambda n: (-external.get(n, 0), model[n]['pos'])))
@@ -279,6 +280,8 @@ def process(fn, check):
         if not check:
             open(fn, 'w', encoding='utf-8').write('\n'.join(new))
 
+if len(sys.argv) < 2 or sys.argv[1] in ('-h', '--help'):
+    print(__doc__.strip()); sys.exit(0)
 check = '--check' in sys.argv
 for fn in [a for a in sys.argv[1:] if a != '--check']:
     process(fn, check)

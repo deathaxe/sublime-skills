@@ -12,7 +12,10 @@ as SKIP for manual review. Works with any comment token (`--`, `//`, `#`,
 it before writing. Afterwards the rewritten assertions must fail against the
 previous syntax (red check) and a scope dump diff must show only the rename.
 """
-import collections, re, sys
+import collections, os, re, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import stlib
+stlib.usage(__doc__, 3)
 argv = sys.argv[1:]
 to = re.compile(argv[argv.index('--to') + 1])
 dry = '--dry-run' in argv

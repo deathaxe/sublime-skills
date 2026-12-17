@@ -15,6 +15,8 @@ Reports
   normal for meta_prepend/meta_append extensions and hook contexts of a base)
 """
 import re, sys, collections
+if len(sys.argv) < 2 or sys.argv[1] in ('-h', '--help'):
+    print(__doc__.strip()); sys.exit(0)
 
 REF = re.compile(r'^\s*(?:-\s+)?(?:include|push|set|embed|escape_captures)?:?\s*(?:-\s+)?([a-z][\w-]*)\s*$')
 

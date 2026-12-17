@@ -58,7 +58,8 @@ Runners:
   embed target) is reported as a load error and its tests are **skipped**:
   a run with load errors is never green (`runtests.py` reports them first).
 - Keep a fast runner (the package, the packages it embeds, the runner's
-  `Default`) and a full runner (every package: embedders assert the syntax's
+  `Default`) and a full runner, both made with `mkrunner.py` (every
+  package: embedders assert the syntax's
   scopes, and recursion problems such as "Apparent recursion within a
   with_prototype action" only show there; run it before finishing and
   before each commit). Never mutate the working tree: the scripts work on
@@ -84,10 +85,11 @@ Verification (each one call):
   a fixture, or the rule is redundant and goes; load errors do not count).
 - Every include in a dispatcher needs a fixture in each syntax that includes
   it: a mutation removing it from one derived syntax is uncaught when only a
-  sibling's tests exercise the construct. An empty switch-off context
-  (`ctx: []`) whose name the base does not define yet is dead code; when
-  adding a base context, grep derived syntaxes for `name: []` and give the
-  switch-off a negative fixture.
+  sibling's tests exercise the construct. Legacy empty switch-off contexts
+  (`ctx: []`, avoided in new code, see `sublime-syntax-dev`) whose name the
+  base does not define yet are dead code; when adding a base context, grep
+  derived syntaxes for `name: []`: convert them to opt-in includes, or give
+  the switch-off a negative fixture.
 
 ## Writing assertions
 
@@ -146,8 +148,8 @@ Verification (each one call):
 - Order inside an assertion group: statement metas, then clause metas, then
   tokens; each sorted by start column (`<-` first), longer ranges first on ties.
   Merge identical ranges (meta chains in scope-stack order, verified against a
-  dump; negatives appended to positives). 
-— a column-0 segment and token assertion share one `<-` line.
+  dump; negatives appended to positives); a column-0 segment and token
+  assertion share one `<-` line.
 - Segment-style meta assertions: one line per run of columns with a uniform
   meta stack (statement/clause, expression, group function-call, ... scopes,
   metas between nested statements, metas explicitly requested), negatives for
@@ -179,6 +181,9 @@ usage); syntax tree and audit scripts live in the `sublime-syntax-dev`
 skill. Everyday loop: `mkfix.py` → `runtests.py` → `redcheck.py` →
 `dumpdiff.py` → `mutate.py`.
 
+- `mkrunner.py <runner_dir> <package_dir>... | --all <Packages dir>` — create
+  or refresh a runner with the packages linked (fast: the package and what it
+  embeds; full: `--all`); default folders `~/.cache/st-syntax-tests/fast|full`.
 - `runtests.py <runner_dir>` — run the tests, print status, load errors and
   one line per failing assertion (`file:line:col [L<assertion line>]
   <assertion> => <actual scopes>`).
@@ -190,7 +195,8 @@ skill. Everyday loop: `mkfix.py` → `runtests.py` → `redcheck.py` →
 - `dumpdiff.py <package_dir> [--rev REV] [--current]` — scope dump diff of the
   test files, old vs new syntaxes, grouped by kind of change.
 - `mutate.py <package_dir> [--diff REV | --lines A-B | --context RE | <regex>]
-  [--sub TEXT] [--delete] [--jobs N] [--verbose]` — mutation check, prints
+  [--sub TEXT] [--delete] [--with DIR]... [--jobs N] [--verbose]` — mutation
+  check, prints
   only UNCAUGHT lines and a summary.
 - `probe.py <package_dir> <syntax file> -e CODE...` — scopes of ad-hoc code,
   one row per token (exploration only, never the source of assertions).
@@ -201,26 +207,32 @@ skill. Everyday loop: `mkfix.py` → `runtests.py` → `redcheck.py` →
   differences of two dumps; `--summary` groups them by kind of change.
 - `dumpgrep.py <dump.json>... [--word <re>] [--scope <re>] [--opens <prefix>]`
   — inventory of tokens by word and scope (counts per dump, one example).
-- `genfix.py <dump.json> <first line index> <n lines> [--mysql]` — assertion
+- `genfix.py <dump.json> <first line index> <n lines> [--comment TOK]
+  [--space-after-comment]` — assertion
   groups (segments, then tokens) for fixture lines of a dump (stdout); review
   the scopes before inserting them.
-- `normtests.py <testfile> <dump.json> [--segments] [--mysql]` — sort, group,
-  dedupe and merge assertions (stdout); `--segments` writes statement
+- `normtests.py <testfile> <dump.json> [--segments] [--space-after-comment]
+  [--write]` — sort, group, dedupe and merge assertions (stdout unless
+  `--write`); `--segments` writes statement
   assertions as uniform-meta segments and combines column-0 lines.
-- `segmeta.py <testfile> <dump.json> --metas <scope,...> [--mysql] [--write]` —
+- `segmeta.py <testfile> <dump.json> --metas <scope,...> [--space-after-comment]
+  [--write]` —
   insert metas into existing segment assertions (split at their boundaries,
   negatives on the other segments); targeted and idempotent.
-- `metacover.py <testfile> <dump.json> --metas <scope,...> [--mysql] [--fill
-  [--write]]` — unasserted columns carrying the metas and stacked duplicates;
+- `metacover.py <testfile> <dump.json> --metas <scope,...>
+  [--space-after-comment] [--fill [--write]]` — unasserted columns carrying
+  the metas and stacked duplicates;
   `--fill` extends or adds segments.
 - `metalist.py <syntax>... [--exclude <regex>]` — comma list of the scopes of
   all `*-meta` contexts, for `--metas`.
-- `testsections.py <testfile> <syntax name> <orig dump.json> <out>` (env
-  `SYNTAX_TESTS_RUNNER`) — reorganize a test file into alphabetically sorted
+- `testsections.py <testfile> <syntax> <orig dump.json> <out>
+  [--space-after-comment]` (env `SYNTAX_TESTS_RUNNER`; `<syntax>` as in the
+  test header, or a bare name for `Packages/SQL/<name>.sublime-syntax`; SQL
+  test files only) — reorganize a test file into alphabetically sorted
   statement sections; keeps fixture blocks that depend on their predecessor or
   leak state into the next one together (isolation pass with probe lines) and
   verifies every fixture line against the original full dump.
-- `covcheck.py <runner_dir> <package_dir> <test name> <variant> <snapshot>...`
+- `covcheck.py <runner_dir> <package_dir> <test path> <variant> <snapshot>...`
   — fixture lines failing against older syntax snapshots (per-line coverage).
 - `assertfix.py <runner output> <runner Data/Packages> <Packages dir> --to
   <re> [--dry-run]` — rewrite failing assertions to the one actual scope

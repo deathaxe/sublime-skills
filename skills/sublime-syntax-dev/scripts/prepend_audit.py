@@ -4,6 +4,8 @@
 Includes are resolved through the `extends` chain (relative to the syntax file).
 """
 import os, sys
+if len(sys.argv) < 2 or sys.argv[1] in ('-h', '--help'):
+    print(__doc__.strip()); sys.exit(0)
 import yaml
 
 def load(path):

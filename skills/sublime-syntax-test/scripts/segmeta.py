@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""segmeta.py <testfile> <dump.json> --metas <scope,...> [--mysql] [--write]
+"""segmeta.py <testfile> <dump.json> --metas <scope,...> [--space-after-comment] [--write]
 
 Insert meta scopes (e.g. meta.table.sql,meta.view.sql) into existing segment-style
 statement assertions: every assertion line whose positive selector contains a
@@ -11,7 +11,10 @@ which rewrites every group. Columns past the end of a line (the newline) take th
 the last token. Prints lines it cannot handle and lines carrying a meta without any
 segment assertion; check the result with `metacover.py`.
 """
-import json, re, sys
+import json, os, re, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import stlib
+stlib.usage(__doc__, 2)
 
 argv = sys.argv[1:]
 WRITE = '--write' in argv

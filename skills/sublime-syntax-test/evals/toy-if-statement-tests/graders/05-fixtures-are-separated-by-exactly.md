@@ -4,4 +4,4 @@ focus: trace
 weight: 1
 ---
 
-Fixtures are separated by exactly one empty line and no assertion line sits between a code line and another code line of the same fixture
+Fixtures are separated by exactly one empty line and each code line is directly followed by its own assertion lines (no other comment line between a code line and its assertions)
