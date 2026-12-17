@@ -28,7 +28,9 @@ Order of the merged tree, per section:
 Contexts extending or overriding a base context move into the section of the
 base context (the section is created if missing); contexts of the file itself
 keep their section. Sections follow the base section order, own sections stay
-after the section they follow; empty sections are dropped. Each section is
+after the section they follow; a created section goes after the closest base
+section before it, among that section's own sections by name (sections of a
+group are alphabetical); empty sections are dropped. Each section is
 sorted by the merged order.
 
 Comment lines directly above a context header move with the context.
@@ -278,7 +280,19 @@ def process(fn, check):
             order_key[sec] = (anchor, off)
     for sec in content:
         if sec not in order_key:
-            order_key[sec] = (base_index.get(sec, 10 ** 6), 0)
+            # a base section the file lacks: after the closest base section of
+            # the file before it, among that section's own sections by name
+            # (sections of a group are alphabetical)
+            bi = base_index.get(sec, 10 ** 6)
+            prev = [order_key[x][0] for x in file_secs
+                    if x in base_defined and base_index[x] < bi]
+            if not prev:
+                order_key[sec] = (bi, 0)
+                continue
+            a = max(prev)
+            offs = [order_key[x][1] for x in file_secs
+                    if order_key[x][0] == a and order_key[x][1] and x < sec]
+            order_key[sec] = (a, max(offs, default=0) + 0.5)
     out = []
     for sec in sorted(content, key=lambda x: order_key[x]):
         blocks = content[sec]

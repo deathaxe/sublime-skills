@@ -53,8 +53,8 @@ References (read when needed):
 5. Report what changed, tests added or changed (with reasons), fast and full
    runner results, open items. No commits, pushes or PRs unless asked. Asked
    to commit fixes individually: one commit per fix with its syntax change,
-   fixtures and regenerated assertions; rerun the assertion generators and
-   coverage checks and the full runner before each commit (a later fix adding
+   fixtures and regenerated assertions; rerun the assertion generators,
+   coverage checks, the audits of step 4 and the full runner before each commit (a later fix adding
    a meta to more constructs needs its segments too).
 
 ## YAML pitfalls
@@ -88,7 +88,10 @@ References (read when needed):
 - **A `meta_prepend` must extend, not replace.** Never prepend a catch-all
   (`(?=\S)`, `''` with `set`/`pop`, `else-pop`, or an include leading to one): it
   shadows every base rule, base changes silently stop applying. Prepend specific
-  rules and let the base context's own `else-pop` end it. If a dialect needs to
+  rules and let the base context's own `else-pop` end it: enter dialect content
+  via a token lookahead (`(?=[\w"])` for a name), and put an optional clause
+  every dialect may use (`maybe-if-exists-clause`) into the base chain instead
+  of prepending it. If a dialect needs to
   continue after a base chain (e.g. after an alias name, whose base context is
   only a meta scope plus `immediately-pop`), add a hook context with its own
   `else-pop` to the base chain (`set: [after-x, x, ...]`), put the standard rules
