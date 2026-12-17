@@ -11,10 +11,12 @@ a name; stay consistent within the syntax family.
   theirs (conflict markers `.diff`); embedded code
   `source.<lang>.embedded.<suffix>` / `text.html.embedded.<suffix>`.
 - Derived syntaxes (`extends`): reserved keywords (symbol operators
-  included) shared by several syntaxes of a family (dialects, files) carry the base syntax's suffix, whether a
-  base or a dialect rule matches them (`keyword.other.ddl.sql`, also in
-  PostgreSQL); only keywords unique to one derived syntax get its own suffix
-  (`keyword.other.ddl.psql`); a rule matching both takes the base suffix.
+  included) shared by several syntaxes of a family (dialects, files) carry
+  the base syntax's suffix, whether a base or a dialect rule matches them
+  (`keyword.other.ddl.sql`, `keyword.operator.assignment.sql`, also in
+  PostgreSQL); only keywords unique to one derived syntax get its own
+  suffix (`keyword.other.ddl.psql`, `keyword.operator.cast.psql`); a rule
+  matching both takes the base suffix.
   A keyword a second dialect gains switches to the base suffix; prefer
   moving its rule or word list into the base.
 - The suffix never justifies a separate rule; both halves of a pair carry

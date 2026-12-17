@@ -76,8 +76,9 @@ References (read when needed):
 
 - **Inheritance (`extends`)**: dialects extend base contexts with
   `meta_prepend`/`meta_append`. Avoid wholesale overrides. Keywords and
-  symbol operators shared by several dialects keep the base scope suffix, only keywords unique to
-  one dialect get its suffix (`references/scope-naming.md`).
+  symbol operators shared by several dialects keep the base scope suffix,
+  only those unique to one dialect get its suffix
+  (`references/scope-naming.md`).
 - **Optional features are opt-in, not switched off**: a construct only some
   derived syntaxes have, keeps its context tree in the base, but the base
   dispatcher includes only what every derived syntax has; derived syntaxes
