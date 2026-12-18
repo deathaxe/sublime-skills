@@ -93,13 +93,15 @@ Verification (each one call):
 
 ## Writing assertions
 
-- Intent fixtures with `mkfix.py <spec> --into <test file> --before|--after
-  <regex>`: state the scopes in a spec (`%bnf`, code lines, `%0`, `%seg`,
-  `%tok`; see `--help`), columns, order, merging and spacing are computed;
-  hand-counted carets go wrong. Generated assertions (`genfix.py`,
-  `metacover.py --fill`) only complete the coverage of a fixture whose intent
-  assertions were red, after reviewing every scope: dump-derived assertions
-  lock in bugs (seen: `IS JSON OBJECT` asserted as type + column name).
+- Intent fixtures with `mkfix.py <spec> --into <test file> --section <title>
+  [--before|--after <regex>]` (place by section: an anchor must match one
+  line, else mkfix lists the matches and stops): state the scopes in a spec
+  (`%bnf`, code lines, `%0`, `%seg`, `%tok`; see `--help`), columns, order,
+  merging and spacing are computed; hand-counted carets go wrong. Generated
+  assertions (`genfix.py`, `metacover.py --fill`) only complete the coverage
+  of a fixture whose intent assertions were red, after reviewing every scope:
+  dump-derived assertions lock in bugs (seen: `IS JSON OBJECT` asserted as
+  type + column name).
 - Adding or extending a meta scope (e.g. one per object kind):
   1. `scopediff.py --summary` old vs. new dump: every extent change intended?
   2. `metacover.py` lists stacked duplicates (`meta.x meta.x`, a derived
@@ -187,9 +189,10 @@ skill. Everyday loop: `mkfix.py` → `runtests.py` → `redcheck.py` →
 - `runtests.py <runner_dir>` — run the tests, print status, load errors and
   one line per failing assertion (`file:line:col [L<assertion line>]
   <assertion> => <actual scopes>`).
-- `mkfix.py <spec> [--into <test file> (--before|--after <regex>|--end)]` —
-  intent fixtures from a compact spec, inserted with one empty line around
-  them (import API `fixture()` for older generators).
+- `mkfix.py <spec> [--into <test file> [--section <title>] [--before|--after
+  <regex> [--nth N]|--end]]` — intent fixtures from a compact spec, inserted
+  between fixtures with one empty line around them; without an anchor at the
+  end of the section (import API `fixture()` for older generators).
 - `redcheck.py <package_dir> [--rev REV] [--verbose]` — red check of the
   current tests against the syntaxes as of REV.
 - `dumpdiff.py <package_dir> [--rev REV] [--current]` — scope dump diff of the

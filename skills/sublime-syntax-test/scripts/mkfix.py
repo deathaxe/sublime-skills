@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""mkfix.py <spec> [--into TESTFILE (--before REGEX | --after REGEX | --end)] [--comment TOK]
-                [--space] [--no-merge]
+"""mkfix.py <spec> [--into TESTFILE [--section TITLE] [--before REGEX | --after REGEX | --end]
+                [--nth N]] [--comment TOK] [--space] [--no-merge]
 
 Build intent fixtures with computed columns from a compact spec: you state the scopes you
 intend (from the specification), the script counts the columns, orders and merges the
@@ -8,6 +8,15 @@ assertions, and inserts the fixtures into the test file (one empty line around e
 Without --into the fixtures are printed. --comment: the comment token (default: from the
 test file header, else `--`); --space: the comment token needs a following space (MySQL
 `-- `: assertions are written `-- ^`).
+
+Placement: --section TITLE confines the insertion to the test section titled TITLE (its
+`<comment> TITLE` line between two rule lines; matched case-insensitively, whole title);
+without --before/--after the fixtures go to the end of that section. --before REGEX inserts
+before and --after REGEX after the fixture (non-empty block) holding the matching line,
+never inside it; the REGEX must match exactly one line (of the section, or of the file without
+--section), else the script stops and lists the matches: narrow the REGEX, add --section,
+or pick one with --nth N (1-based). Section header lines never count as matches. --end (or
+no placement option) appends to the file.
 
 Spec (one directive per line; every other non-empty line is a code line, verbatim;
 `%%` at the start escapes a code line beginning with `%`):
@@ -165,6 +174,61 @@ def build(spec, comment, space, merge):
     return fixtures
 
 
+def sections(L, comment):
+    """[(title, header line, body start, body end)] of the `<rule> / <title> / <rule>` headers."""
+    rule = re.compile(r'^%s\s*-{20,}\s*$' % re.escape(comment))
+    heads = [i for i in range(len(L) - 2)
+             if rule.match(L[i]) and rule.match(L[i + 2]) and L[i + 1].startswith(comment)]
+    return [(L[h + 1][len(comment):].strip(), h, h + 3, heads[j + 1] if j + 1 < len(heads) else len(L))
+            for j, h in enumerate(heads)]
+
+
+def place(L, comment, section, before, after, nth):
+    """The index to insert at and a note for the report; exits on ambiguous or missing anchors."""
+    secs = sections(L, comment)
+    header = {i for _, h, _, _ in secs for i in (h, h + 1, h + 2)}
+    lo, hi, where = 0, len(L), ''
+    if section:
+        hits = [s for s in secs if s[0].lower() == section.strip().lower()]
+        if len(hits) != 1:
+            near = [s[0] for s in secs if section.strip().lower() in s[0].lower()]
+            sys.exit('--section %r: %d sections match%s' % (
+                section, len(hits), ('; similar: ' + ', '.join(near[:10])) if near else ''))
+        title, _, lo, hi = hits[0]
+        where = ' (section %s)' % title
+    regex = before or after
+    if not regex:
+        if not section:
+            return len(L), where
+        k = hi
+        while k > lo and not L[k - 1].strip():
+            k -= 1
+        return k, where
+    R = re.compile(regex)
+    hits = [i for i in range(lo, hi) if i not in header and R.search(L[i])]
+    if nth:
+        n = int(nth)
+        if not 1 <= n <= len(hits):
+            sys.exit('--nth %d: %r matches %d lines' % (n, regex, len(hits)))
+        hits = [hits[n - 1]]
+    scope = where.replace(' (section', ' in section').rstrip(')')
+    if not hits:
+        sys.exit('%r matches no line%s (section headers do not count)' % (regex, scope))
+    if len(hits) > 1:
+        lst = '\n'.join('  %d: %s' % (i + 1, L[i][:100]) for i in hits[:10])
+        more = '\n  ... %d more' % (len(hits) - 10) if len(hits) > 10 else ''
+        sys.exit('%r matches %d lines%s; narrow it, add --section or --nth:\n%s%s' % (
+            regex, len(hits), scope, lst, more))
+    k = hits[0]
+    if after:  # after the fixture holding the match
+        while k < hi and L[k].strip():
+            k += 1
+    else:  # before the fixture holding the match
+        while k > lo and L[k - 1].strip():
+            k -= 1
+    return k, where
+
+
 def main():
     if len(sys.argv) < 2 or sys.argv[1] in ('-h', '--help'):
         print(__doc__.strip()); sys.exit(0)
@@ -180,16 +244,7 @@ def main():
         print(block)
         return
     L = text.rstrip('\n').split('\n')
-    if '--before' in a:
-        R = re.compile(opt('--before'))
-        k = next(i for i, l in enumerate(L) if R.search(l))
-    elif '--after' in a:
-        R = re.compile(opt('--after'))
-        k = next(i for i, l in enumerate(L) if R.search(l))
-        while k < len(L) and L[k].strip():
-            k += 1
-    else:
-        k = len(L)
+    k, where = place(L, comment, opt('--section'), opt('--before'), opt('--after'), opt('--nth'))
     head, tail = L[:k], L[k:]
     while head and not head[-1].strip():
         head.pop()
@@ -197,8 +252,8 @@ def main():
         tail.pop(0)
     new = head + [''] + block.split('\n') + ([''] + tail if tail else [])
     open(into, 'w').write('\n'.join(new) + '\n')
-    print('inserted %d fixtures (%d lines) at line %d of %s' % (len(fx), block.count('\n') + 1, len(head) + 2,
-                                                                  os.path.basename(into)))
+    print('inserted %d fixtures (%d lines) at line %d of %s%s' % (
+        len(fx), block.count('\n') + 1, len(head) + 2, os.path.basename(into), where))
 
 
 if __name__ == '__main__':
