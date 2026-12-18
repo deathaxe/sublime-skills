@@ -2,8 +2,9 @@
 """bnf_audit.py <syntax>... [--prefix RE] [--leaves FILE] [--list KIND] [--json OUT]
 
 Audit the grammar comments (`# <name> ::= …`, continuation `#   …`, `# see <name>`)
-of syntaxes against their contexts. Pass a base syntax before the syntaxes
-extending it: names defined in a base are visible to its derived syntaxes.
+of syntaxes against their contexts; quoted terminals (`'<'`, `'<=>'`) are no names.
+Pass a base syntax before the syntaxes extending it: names defined in a base are
+visible to its derived syntaxes.
 
 Reports per kind (counts; `--list KIND` prints the entries of one kind):
   dup        a name defined twice in one syntax (keep one, `# see <name>` elsewhere)
@@ -40,6 +41,8 @@ CTX = re.compile(r'^  ([\w-]+):\s*$')
 PROD = re.compile(r'^(\s*)# (<[^>]+>(?:\s*,\s*<[^>]+>)*)\s*::=\s?(.*)$')
 SEE = re.compile(r'^\s*# see (.*)$')
 NAME = re.compile(r'<([^<>]+)>')
+# quoted literals ('<', '<=>', '[') are terminals, never names
+QUOTED = re.compile(r"'[^'\s]+'")
 EXTENDS = re.compile(r'^extends:\s*(.+)$', re.M)
 
 
@@ -75,7 +78,7 @@ def parse(path):
                 link = True
             for n in NAME.findall(m.group(2)):
                 defs.append((n, ctx, i + 1, link))
-            for n in NAME.findall(' '.join(body)):
+            for n in NAME.findall(QUOTED.sub(' ', ' '.join(body))):
                 refs.append((n, ctx, i + 1))
             i = j; continue
         m = SEE.match(l)
