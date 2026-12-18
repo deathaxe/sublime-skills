@@ -40,8 +40,10 @@ dumps or generated text; read a script's usage with `--help`, not its source.
 The scripts below create the runners they need themselves (from
 `~/.cache/st-syntax-tests/st.tar.xz`, env `ST_SYNTAX_TESTS_TAR`, downloaded
 from https://download.sublimetext.com/latest/dev/linux/x64/syntax_tests if
-missing; folders below `~/.cache/st-syntax-tests/auto/`); pass `--with DIR`
-for embedded packages the syntax needs.
+missing; folders below `~/.cache/st-syntax-tests/auto/`). Sibling packages
+defining scopes the package embeds (`scope:source.regexp`) are linked
+automatically (a runner without them can spin at full CPU); pass `--with DIR`
+for others, `--no-auto-with` to opt out.
 
 Runners:
 

@@ -101,6 +101,53 @@ def ensure_tar():
     return TAR
 
 
+def embedded_packages(pkg):
+    """Sibling package folders (next to `pkg`) defining the scopes that the syntaxes of
+    `pkg` embed or include (`scope:source.regexp`), transitively; Default is the runner's.
+    A runner without them spins or fails on load, so link them (`--with`)."""
+    pkg = os.path.abspath(pkg)
+    root = os.path.dirname(pkg)
+    ref = re.compile(r'\bscope:([\w.+-]+)')
+    top = re.compile(r'^scope:\s*([\w.+-]+)', re.M)
+
+    def syntaxes(d):
+        for dp, dn, fn in os.walk(d):
+            dn[:] = [x for x in dn if not x.startswith('.')]
+            for f in fn:
+                if f.endswith('.sublime-syntax'):
+                    yield os.path.join(dp, f)
+
+    owner = {}
+    for d in sorted(os.listdir(root)):
+        full = os.path.join(root, d)
+        if d.startswith('.') or d == 'Default' or not os.path.isdir(full):
+            continue
+        for f in syntaxes(full):
+            try:
+                m = top.search(open(f, encoding='utf-8').read())
+            except (OSError, UnicodeDecodeError):
+                continue
+            if m:
+                owner.setdefault(m.group(1), full)
+    out, todo, seen = [], [pkg], {pkg}
+    while todo:
+        d = todo.pop()
+        for f in syntaxes(d):
+            for sc in ref.findall(open(f, encoding='utf-8').read()):
+                o = owner.get(sc)
+                if o and o not in seen:
+                    seen.add(o); out.append(o); todo.append(o)
+    return out
+
+
+def auto_withs(pkg, withs, argv):
+    """`withs` plus the embedded packages of `pkg` (unless --no-auto-with in argv)."""
+    if '--no-auto-with' in argv:
+        return list(withs)
+    have = {os.path.basename(os.path.abspath(w)) for w in withs}
+    return list(withs) + [d for d in embedded_packages(pkg) if os.path.basename(d) not in have]
+
+
 def make_runner(path, link=(), copy=(), fresh_packages=True):
     """Create a runner at `path` (extract the archive once) and install packages:
     `link` folders are symlinked, `copy` folders copied without .git. Other packages

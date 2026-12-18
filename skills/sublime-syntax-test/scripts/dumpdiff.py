@@ -20,6 +20,7 @@ a = sys.argv[1:]
 opt = lambda k, d: a[a.index(k) + 1] if k in a else d
 withs = [a[i + 1] for i, x in enumerate(a) if x == '--with']
 pkg = os.path.abspath([x for i, x in enumerate(a) if not x.startswith('--') and a[i - 1] not in ('--rev', '--with', '--tests')][0])
+withs = stlib.auto_withs(pkg, withs, a)  # embedded packages (--no-auto-with: off)
 rev, glob = opt('--rev', 'HEAD'), opt('--tests', '*')
 space = '--space-after-comment' in a
 name = os.path.basename(pkg)

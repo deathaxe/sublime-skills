@@ -19,6 +19,7 @@ withs = [a[i + 1] for i, x in enumerate(a) if x == '--with']
 codes = [a[i + 1] for i, x in enumerate(a) if x == '-e']
 pos = [x for i, x in enumerate(a) if not x.startswith('-') and a[i - 1] not in ('--with', '-e', '--json', '--comment')]
 target, syn = os.path.abspath(pos[0]), pos[1]
+withs = stlib.auto_withs(target, withs, a)  # embedded packages (--no-auto-with: off)
 if not syn.startswith('Packages/'):
     syn = 'Packages/%s/%s' % (os.path.basename(target), syn)
 if os.path.exists(os.path.join(target, 'syntax_tests')):

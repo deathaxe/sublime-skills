@@ -19,6 +19,7 @@ a = sys.argv[1:]
 opt = lambda k, d: a[a.index(k) + 1] if k in a else d
 withs = [a[i + 1] for i, x in enumerate(a) if x == '--with']
 pkg = os.path.abspath([x for i, x in enumerate(a) if not x.startswith('--') and a[i - 1] not in ('--rev', '--with', '--max')][0])
+withs = stlib.auto_withs(pkg, withs, a)  # embedded packages (--no-auto-with: off)
 rev, limit = opt('--rev', 'HEAD'), int(opt('--max', 25))
 runner = stlib.auto_runner('red', pkg)
 old = stlib.export_rev(pkg, rev, os.path.join(stlib.auto_runner('red-src', pkg), os.path.basename(pkg)))

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """mutate.py <package_dir> [<line regex>] [--diff [REV]] [--lines A-B[,C-D]] [--context REGEX]
                  [--files GLOB] [--sub TEXT] [--delete] [--with DIR]... [--jobs N] [--timeout S] [--verbose]
+                 [--no-auto-with]
 
 Mutation check without touching the working tree: each selected syntax line is mutated
 in a copy of the package, the tests run, and a mutation no test notices is reported
@@ -20,7 +21,8 @@ Mutation per line (--delete: always delete the line):
 Comments, section lines and context headers are skipped.
 
 Runners: --jobs copies (default 4) in ~/.cache/st-syntax-tests/auto/mut-<package>-<k>,
-each with a copy of the package plus --with links (embedded packages). The unmutated
+each with a copy of the package plus --with links; sibling packages defining scopes the
+package embeds (`scope:source.regexp`) are linked automatically (--no-auto-with: off). The unmutated
 copy must be green first; a mutation run is stopped after --timeout seconds (default 10x the
 clean run, at least 30) and retried once. Output: UNCAUGHT lines, load-error lines, a summary;
 --verbose prints every mutation. Exit 1 if anything is uncaught.
@@ -49,6 +51,9 @@ if legacy:
 else:
     pkg, rx = os.path.abspath(pos[0]), (pos[1] if len(pos) > 1 else None)
 withs = [a[i + 1] for i, x in enumerate(a) if x == '--with']
+# packages whose syntaxes the package embeds (a runner without them spins: seen with SQL)
+if not legacy:
+    withs = stlib.auto_withs(pkg, withs, a)
 sub = opt('--sub')
 files = sorted(f for f in os.listdir(pkg) if fnmatch.fnmatch(f, opt('--files', '*.sublime-syntax')))
 rev = None
