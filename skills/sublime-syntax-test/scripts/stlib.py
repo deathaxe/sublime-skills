@@ -148,12 +148,50 @@ def rm(p):
         shutil.rmtree(p)
 
 
+_locks = {}
+_locks_guard = __import__('threading').Lock()
+
+
+def lock_runner(runner):
+    """Hold an exclusive lock on a runner until the process exits: two runs of one script on
+    one package (parallel agents or sessions) would otherwise rebuild the runner under each
+    other and report bogus results; the second run waits for the first."""
+    with _locks_guard:
+        if runner not in _locks:
+            _locks[runner] = _take_lock(runner)
+
+
+def _take_lock(runner):
+    os.makedirs(os.path.dirname(runner), exist_ok=True)
+    f = open(runner + '.lock', 'a+')
+    try:
+        import fcntl
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print('waiting for %s (in use by another run)' % os.path.basename(runner),
+                  file=sys.stderr, flush=True)
+            fcntl.flock(f, fcntl.LOCK_EX)
+    except ImportError:  # Windows
+        import msvcrt, time
+        while True:
+            try:
+                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+                break
+            except OSError:
+                time.sleep(1)
+    return f
+
+
 def auto_runner(purpose, pkg):
-    # one runner per package path: parallel sessions on equally named packages must not share
+    # one runner per package path: parallel sessions on equally named packages must not share;
+    # runs on the same package path take turns (lock held until exit)
     import hashlib
     p = os.path.abspath(pkg)
-    return os.path.join(AUTO, '%s-%s-%s' % (purpose, re.sub(r'\W+', '_', os.path.basename(p)),
-                                            hashlib.sha1(p.encode()).hexdigest()[:8]))
+    runner = os.path.join(AUTO, '%s-%s-%s' % (purpose, re.sub(r'\W+', '_', os.path.basename(p)),
+                                              hashlib.sha1(p.encode()).hexdigest()[:8]))
+    lock_runner(runner)
+    return runner
 
 
 def run(runner, timeout=900):
