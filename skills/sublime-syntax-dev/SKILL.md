@@ -262,9 +262,13 @@ assertion and mutation scripts live in the `sublime-syntax-test` skill.
   contexts not directly after their plural pendant.
 - `tree_sort.py [--check] <syntax> ...` — sort contexts per section depth first,
   siblings alphabetically, singulars directly after their plural pendant, using
-  the merged tree of the `extends` chain; moves extensions into the section of
-  their base context, singulars into that of their plural (pure reordering,
-  checked).
+  the merged tree of the whole syntax family (the root base syntax and every
+  syntax of its package extending it), the base included: a base context
+  ranks by the references dialects add to it (`strings` before the
+  `dollar-quoted-strings` a dialect prepends), dialect contexts never place
+  base ones; moves extensions into the section of their base context,
+  singulars into that of their plural (pure reordering, checked);
+  `tree_audit.py` uses the same family references.
 - `ctxmove.py <syntax> ctx@after:other | ctx@section-start:NAME |
   ctx@section-end:NAME ...` — move context blocks (pure reordering, checked).
 - `sectionsort.py [--check] <syntax> <prefix>...` — sort contiguous runs of

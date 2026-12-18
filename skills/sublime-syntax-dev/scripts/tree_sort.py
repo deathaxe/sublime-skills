@@ -4,15 +4,21 @@
 Sorts the contexts of each section (`###[ NAME ]###`, plus the area before
 the first section) as a tree, depth first.
 
-The syntax tree is defined by the syntax including all of its base syntaxes
-(`extends:` chain, resolved as `Packages/<pkg>/<file>` next to the file's package):
-a `meta_prepend`/`meta_append` context adds its references to the base context,
-other dialect contexts replace the base context. Sections of the merged syntax
-are the base sections plus the dialect's own sections.
+The syntax tree is the merged tree of the whole syntax family: the root base
+syntax of the file (`extends:` chain, resolved as `Packages/<pkg>/<file>` next
+to the file's package) and every syntax of the root's package folder extending
+it, directly or transitively; every member is sorted by the same tree, the
+base too. A dialect context of a base context's name (`meta_prepend`,
+`meta_append` or override) adds its references to the base context. Sections
+of the merged syntax are the base sections plus the dialects' own sections.
 
 Order of the merged tree, per section:
-- roots (contexts not referenced by another context of the same section) are
-  sorted alphabetically, after `prototype` and `main`
+- roots (contexts, or cycles of contexts, not referenced by another context of
+  the same section) are sorted alphabetically, after `prototype` and `main`
+  and the section's namesake (`control-statements` or `control-statement` of
+  `CONTROL STATEMENTS`); a cycle is entered at the namesake, else at the
+  context referenced most from other sections (by contexts of the same or a
+  shallower syntax; then the original order), and sorts by that context
 - every context is followed by its children (contexts of the same section it
   references via include/push/set/embed), siblings sorted alphabetically,
   each child followed by its own subtree
@@ -20,10 +26,13 @@ Order of the merged tree, per section:
   `x-statements`, `x-query` after `x-queries`, `x-index` after `x-indexes`),
   as its first child, also when other contexts reference it first; it moves
   into the section of its plural
-- a context referenced by several parents follows the first one placed;
-  references into other sections do not count
-- contexts only reachable through cycles are added as roots, starting with the
-  context referenced most from other sections (then the original order)
+- a context referenced by several parents follows the last one: it is placed
+  where the walk reaches its last reference (from outside its cycle; within a
+  cycle the first reference places it); references into other sections do
+  not count
+- a context of a dialect never places a context of its base (only parents
+  defined in the same or a shallower syntax do): a base context referenced
+  only by dialect contexts is a root
 
 Contexts extending or overriding a base context move into the section of the
 base context (the section is created if missing); contexts of the file itself
@@ -44,24 +53,35 @@ SEC = re.compile(r'^###\[\s*(.*?)\s*\]#*\s*$')
 TOP = '(top)'
 
 def split_blocks(body):
-    """body lines of a section -> (lead lines, [(name, lines)])"""
+    """body lines of a section -> (lead lines, [(name, lines)], tail lines);
+    a block ends at its first non-blank line in column 0 (a closing `####`
+    delimiter): such lines and those after them up to the next block are the
+    section's tail and stay at its end"""
     idx = [i for i, l in enumerate(body) if HDR.match(l)]
     if not idx:
-        return body, []
+        return body, [], []
     starts = []
     for i in idx:
         s = i
         while s > 0 and body[s - 1].startswith('  # '):
             s -= 1
         starts.append(s)
-    blocks = []
+    blocks, tail = [], []
     for n, s in enumerate(starts):
         e = starts[n + 1] if n + 1 < len(starts) else len(body)
         chunk = body[s:e]
+        cut = next((k for k in range(idx[n] - s + 1, len(chunk))
+                    if chunk[k].strip() and not chunk[k][0].isspace()), len(chunk))
+        rest = chunk[cut:]
+        chunk = chunk[:cut]
         while chunk and not chunk[-1].strip():
             chunk.pop()
+        while rest and not rest[-1].strip():
+            rest.pop()
+        if rest:
+            tail += rest + ['']
         blocks.append((HDR.match(body[idx[n]]).group(1), chunk))
-    return body[:starts[0]], blocks
+    return body[:starts[0]], blocks, tail
 
 def refs_of(chunk):
     out, in_list = [], False
@@ -151,9 +171,33 @@ def resolve(fn, extends):
     cand = os.path.join(pkgdir, m.group(2))
     return cand if os.path.exists(cand) else None
 
+def family(root):
+    """root and all syntaxes of its package folder extending it (transitively),
+    base first, then breadth first by extends depth"""
+    rootdir = os.path.dirname(os.path.abspath(root))
+    parent = {}
+    for d, dirs, files in os.walk(rootdir):
+        dirs[:] = [x for x in dirs if not x.startswith('.')]
+        for f in sorted(files):
+            if f.endswith('.sublime-syntax'):
+                p = os.path.abspath(os.path.join(d, f))
+                s = Syntax(p)
+                b = resolve(p, s.extends) if s.extends else None
+                parent[p] = os.path.abspath(b) if b else None
+    out, level, depth = [os.path.abspath(root)], [os.path.abspath(root)], 0
+    depths = {out[0]: 0}
+    while level:
+        depth += 1
+        level = sorted(p for p, b in parent.items() if b in level and p not in out)
+        out += level
+        depths.update((p, depth) for p in level)
+    return out, depths
+
 def merged(fn):
-    """merged model of fn and its bases:
-    names -> {'sec', 'refs', 'pos'}, section order list"""
+    """merged model of the syntax family of fn (its root base syntax and every
+    syntax extending it, transitively): names -> {'sec', 'refs', 'pos'},
+    section order list; extensions and overrides of all dialects add their
+    references, so every member of the family sorts by the same tree"""
     chain = []
     cur = fn
     while cur:
@@ -161,25 +205,62 @@ def merged(fn):
         chain.append(s)
         cur = resolve(cur, s.extends) if s.extends else None
     chain.reverse()          # base first
+    members, depths = family(chain[0].fn)
+    if os.path.abspath(fn) not in members:
+        members = [os.path.abspath(s.fn) for s in chain]
+        depths = {p: i for i, p in enumerate(members)}
+    syntaxes = [chain[-1] if os.path.abspath(p) == os.path.abspath(fn) else Syntax(p)
+                for p in members]
     model, sec_order, pos = {}, [], 0
-    for s in chain:
+    for s in syntaxes:
         for h, sec, body in s.secs:
             if sec not in sec_order:
                 sec_order.append(sec)
         for name, sec, chunk in s.contexts():
             refs = refs_of(chunk)
             if name in model:
-                if is_extension(chunk):
-                    model[name]['refs'] = model[name]['refs'] + refs
-                else:
-                    model[name]['refs'] = refs
+                # extensions and overrides of all dialects: union of references
+                model[name]['refs'] = model[name]['refs'] + refs
             else:
-                model[name] = {'sec': sec, 'refs': refs, 'pos': pos}
+                model[name] = {'sec': sec, 'refs': refs, 'pos': pos,
+                               'depth': depths[os.path.abspath(s.fn)]}
                 pos += 1
     # a singular context lives in the section of its plural
     for s, p in plurals(set(model)).items():
         model[s]['sec'] = model[p]['sec']
     return model, sec_order, chain[-1]
+
+def scc(nodes, children):
+    """node -> component id (Tarjan, iterative)"""
+    index, low, comp, stack, on = {}, {}, {}, [], set()
+    counter = [0]
+    for root in nodes:
+        if root in index:
+            continue
+        work = [(root, 0)]
+        while work:
+            v, i = work.pop()
+            if i == 0:
+                index[v] = low[v] = counter[0]; counter[0] += 1
+                stack.append(v); on.add(v)
+            kids = children[v]
+            for j in range(i, len(kids)):
+                w = kids[j]
+                if w not in index:
+                    work.append((v, j + 1)); work.append((w, 0))
+                    break
+                if w in on:
+                    low[v] = min(low[v], index[w])
+            else:
+                if low[v] == index[v]:
+                    while True:
+                        w = stack.pop(); on.discard(w); comp[w] = v
+                        if w == v:
+                            break
+                if work:
+                    u = work[-1][0]
+                    low[u] = min(low[u], low[v])
+    return comp
 
 def tree_order(model):
     """global ranking of all contexts of the merged model"""
@@ -188,14 +269,18 @@ def tree_order(model):
     external = {}
     for n in names:
         for r in set(model[n]['refs']):
-            if r in names and owner[r] != owner[n]:
+            if r in names and owner[r] != owner[n] and model[r]['depth'] >= model[n]['depth']:
                 external[r] = external.get(r, 0) + 1
     rank = {}
     bysec = {}
     for n in names:
         bysec.setdefault(owner[n], set()).add(n)
     for sec, members in bysec.items():
-        children = {n: sorted({r for r in model[n]['refs'] if r in members} - {n}) for n in members}
+        # a context defined in a deeper syntax (a dialect) never places one of a
+        # shallower syntax (its base): base contexts follow their base parents
+        children = {n: sorted({r for r in model[n]['refs'] if r in members
+                               and model[r]['depth'] >= model[n]['depth']} - {n})
+                    for n in members}
         # a singular context (`x-statement`) directly follows its plural (`x-statements`):
         # only its plural places it
         plural = {s: p for s, p in plurals(members).items()}
@@ -203,24 +288,67 @@ def tree_order(model):
             children[n] = [c for c in children[n] if plural.get(c, n) == n]
         for s, p in plural.items():
             children[p] = [s] + [c for c in children[p] if c != s]
-        referenced = {c for n in members for c in children[n]}
+        # roots: strongly connected components no other context of the section
+        # references (a cycle through `x-statement-list-item` back to
+        # `control-statement` is one root, not a root per member)
+        comp = scc(sorted(members), children)
+        # a context follows its last parent: a component is entered where the
+        # walk reaches the last of its references from other components, at
+        # the context referenced there; within a component the first reference
+        # places a context (a cycle has no last parent)
+        remaining = {}
+        for n in members:
+            for c in children[n]:
+                if comp[c] != comp[n]:
+                    remaining[comp[c]] = remaining.get(comp[c], 0) + 1
         order, seen = [], set()
         def visit(n):
-            stack = [n]
-            while stack:
-                x = stack.pop()
-                if x in seen:
-                    continue
-                seen.add(x); order.append(x)
-                stack += [c for c in reversed(children[x]) if c not in seen]
-        # `prototype`, then `main` lead the roots (see references/syntax-reference.md)
-        for r in sorted(members - referenced, key=lambda n: ({'prototype': 0, 'main': 1}.get(n, 2), n)):
-            visit(r)
-        while members - seen:
-            n = min(members - seen, key=lambda n: (-external.get(n, 0), model[n]['pos']))
-            while n in plural and plural[n] not in seen:  # never a singular before its plural
+            if n in seen:
+                return
+            seen.add(n); order.append(n)
+            path, kids = [n], [iter(children[n])]
+            while kids:
+                x = path[-1]
+                for c in kids[-1]:
+                    if comp[c] != comp[x]:
+                        remaining[comp[c]] -= 1
+                        if remaining[comp[c]]:
+                            continue
+                    if c in seen:
+                        continue
+                    seen.add(c); order.append(c)
+                    path.append(c); kids.append(iter(children[c]))
+                    break
+                else:
+                    path.pop(); kids.pop()
+        has_parent = {comp[c] for n in members for c in children[n] if comp[c] != comp[n]}
+        groups = {}
+        for n in members:
+            if comp[n] not in has_parent:
+                groups.setdefault(comp[n], []).append(n)
+        # the context named after the section (`control-statements` or
+        # `control-statement` of `CONTROL STATEMENTS`) leads it
+        key = sec.lower().replace(' ', '-')
+        namesakes = [key, key[:-1] if key.endswith('s') else key + 's']
+        def entry(group):
+            for n in namesakes:
+                if n in group:
+                    return n
+            # a cycle starts at the context referenced most from other
+            # sections, then the original order
+            n = min(group, key=lambda n: (-external.get(n, 0), model[n]['pos']))
+            while n in plural and plural[n] in group:  # never a singular before its plural
                 n = plural[n]
-            visit(n)
+            return n
+        starts = [entry(g) for g in groups.values()]
+        # `prototype`, then `main`, then the namesake lead the roots (see
+        # references/syntax-reference.md), the others alphabetically
+        lead = {'prototype': 0, 'main': 1}
+        lead.update((n, 2) for n in namesakes)
+        for r in sorted(starts, key=lambda n: (lead.get(n, 3), n)):
+            visit(r)
+        while members - seen:  # not expected: every component is reachable from a root
+            visit(min(members - seen, key=lambda n: model[n]['pos']))
         for i, n in enumerate(order):
             rank[n] = i
     return rank
@@ -243,12 +371,13 @@ def process(fn, check):
     # sections of the file: keep headers, collect blocks per target section
     file_secs = [sec for h, sec, body in syn.secs]
     headers = {sec: h for h, sec, body in syn.secs}
-    leads = {}
+    leads, tails = {}, {}
     content = {sec: [] for sec in file_secs}
     singulars = plurals(set(model))
     for h, sec, body in syn.secs:
-        lead, blocks = split_blocks(body)
+        lead, blocks, tail = split_blocks(body)
         leads[sec] = lead if blocks else body
+        tails[sec] = tail
         for name, chunk in blocks:
             target = model[name]['sec'] if name in base_names or name in singulars else sec
             if target != sec:
@@ -304,6 +433,7 @@ def process(fn, check):
         blocks.sort(key=lambda b: (rank[b[0]], b[0]))
         for name, chunk in blocks:
             out += chunk + ['']
+        out += tails.get(sec, [])
     lines = syn.lines
     new = lines[:syn.c0] + out + lines[syn.v0:]
     res = []
@@ -322,8 +452,9 @@ def process(fn, check):
         if not check:
             open(fn, 'w', encoding='utf-8').write('\n'.join(new))
 
-if len(sys.argv) < 2 or sys.argv[1] in ('-h', '--help'):
-    print(__doc__.strip()); sys.exit(0)
-check = '--check' in sys.argv
-for fn in [a for a in sys.argv[1:] if a != '--check']:
-    process(fn, check)
+if __name__ == '__main__':
+    if len(sys.argv) < 2 or sys.argv[1] in ('-h', '--help'):
+        print(__doc__.strip()); sys.exit(0)
+    check = '--check' in sys.argv
+    for fn in [a for a in sys.argv[1:] if a != '--check']:
+        process(fn, check)

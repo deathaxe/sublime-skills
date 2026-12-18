@@ -19,9 +19,11 @@
   followed by `main` as roots, then branches, nodes and leaf nodes, grouped in
   sections separated by `###[ NAME ]###` lines padded with `#` to 79 chars.
   Within a section contexts are ordered depth first: roots (not referenced
-  from the same section) alphabetically, children following the last
-  referencing parent, sibling nodes sorted alphabetically; cycles start
-  at the context referenced most from other sections; children used in several
+  from the same section; a cycle counts as one root) alphabetically, led by
+  the section's namesake (`control-statement(s)` of `CONTROL STATEMENTS`),
+  children following the last referencing parent, sibling nodes sorted
+  alphabetically; a cycle starts at the namesake, else at the context
+  referenced most from other sections; children used in several
   sections go into a separate utility section.
 - **Singular contexts follow their plural pendants**: a context named like
   the singular of another (`x-statement` of `x-statements`, `x-query` of
@@ -39,10 +41,14 @@
   (`LITERALS`, `OPERATORS`, `PROTOTYPES`); contexts for illegal expressions
   into `ILLEGALS`; lookahead-only and bailout contexts into `PROTOTYPES`; No
   duplicate or empty sections.
-- Syntaxes follow the merged tree of all attending syntaxes in `extends`
-  chains: extensions and overrides go into the section of base syntax, ordered
-  by the merged tree; sections follow the base order and reuse base names; own
-  sections come right after the base section they follow.
+- Syntaxes follow the merged tree of their whole family (the root base syntax
+  and every syntax extending it, directly or transitively), the base syntax
+  too: references a dialect adds to a base context rank it in the base
+  (`strings` precedes the `dollar-quoted-strings` dialects prepend to it), a
+  dialect context never places a base context; extensions and overrides go
+  into the section of base syntax, ordered by the merged tree; sections follow
+  the base order and reuse base names; own sections come right after the base
+  section they follow.
 
 ## Inheritance
 

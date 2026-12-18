@@ -10,14 +10,19 @@ Reports
 - contexts defined before all of their referencing contexts in the same file
   (child before parent; a plural counts as parent of its singular), unless
   referenced from another section
-  (then the order between sections decides)
+  (then the order between sections decides); references are those of the
+  merged tree of the syntax family (tree_sort.py): the extensions and
+  overrides of a context in other family members add theirs, so a base
+  context may follow a parent that references it only in a dialect
 - singular contexts not directly after their plural (`x-statement` after
   `x-statements`, `x-query` after `x-queries`, `x-index` after `x-indexes`)
   or in another section
 - contexts not referenced within the file (roots other than main/prototype;
   normal for meta_prepend/meta_append extensions and hook contexts of a base)
 """
-import re, sys, collections
+import os, re, sys, collections
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import tree_sort
 if len(sys.argv) < 2 or sys.argv[1] in ('-h', '--help'):
     print(__doc__.strip()); sys.exit(0)
 
@@ -62,6 +67,14 @@ def parse(fn):
             c['refs'].update(x.strip() for x in m.group(1).split(',') if x.strip())
         for m in re.finditer(r'(?:push|set|embed|branch):[ \t]*\n((?:[ \t]+-[ \t]+[\w-]+[ \t]*(?:\n|$))+)', text):
             c['refs'].update(re.findall(r'-\s+([\w-]+)', m.group(1)))
+    # references added by the family's extensions and overrides (as tree_sort.py)
+    model = tree_sort.merged(fn)[0]
+    for name, c in ctxs.items():
+        if name in model:
+            d = model[name]['depth']
+            c['refs'].update(r for r in model[name]['refs']
+                             if r in model and model[r]['depth'] >= d)
+    for name, c in ctxs.items():
         c['refs'] &= set(ctxs)
         c['refs'].discard(name)
     return ctxs, sections
