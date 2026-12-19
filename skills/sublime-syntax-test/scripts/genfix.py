@@ -15,8 +15,10 @@ TOK = argv[argv.index('--comment') + 1] if '--comment' in argv else '--'
 pos = [x for k, x in enumerate(argv) if not x.startswith('--') and (k == 0 or argv[k - 1] != '--comment')]
 d = json.load(open(pos[0])); first = int(pos[1]); n = int(pos[2])
 mysql = '--mysql' in argv or '--space-after-comment' in argv
-SEGRE = re.compile(r'^(?:meta\.statement|meta\.clause|meta\.function(?:\.|$)|meta\.block(?:\.|$)|meta\.table(?:\.|$))')
-SKIPRE = re.compile(r'^(?:source\.|meta\.group(?:\.|$)|meta\.function-call(?:\.|$))')
+# structure metas (statements, clauses, functions, blocks, groups, calls, tables) go into
+# segment assertions, not into token assertions
+SEGRE = re.compile(r'^(?:meta\.statement|meta\.clause|meta\.function(?:\.|$)|meta\.function-call(?:\.|$)|meta\.block(?:\.|$)|meta\.group(?:\.|$)|meta\.table(?:\.|$))')
+SKIPRE = re.compile(r'^(?:source\.)')
 isseg = lambda t: bool(SEGRE.match(t))
 lead = TOK + ' ' if mysql else TOK
 minc = len(lead)
@@ -76,7 +78,7 @@ for k in range(first, first + n):
         if not own: continue
         xs = x + len(t) - len(t.lstrip()); ye = x + len(t.rstrip())
         if xs == 0:
-            col0 = (col0[0] + ' ' + ' '.join(own), col0[1]); xs = minc
+            col0 = (' '.join(z for z in cols.get(0, s) if isseg(z) or z in own), col0[1]); xs = minc
             if xs >= ye: continue
         tokl.append((xs, ye, ' '.join(own)))
     # merge adjacent identical token scopes split by the dump at whitespace
