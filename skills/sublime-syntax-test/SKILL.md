@@ -82,11 +82,13 @@ each commit. The single calls, for the steps between:
   without a failing assertion (each needs one); `--verbose` lists new
   assertion lines passing before the change (fine for unchanged generic
   tokens and deliberate pins, useless otherwise). Load errors are no red.
+  Test syntaxes added below `tests/` run over the old syntaxes too.
 - Dump diff: `dumpdiff.py <package> [--rev HEAD]` dumps the snapshot test
   files (as of the revision) with old and new syntaxes and prints the
   changes grouped by added, removed or restacked scope, one example each;
   every change is intended, refactorings show none. `--current` dumps the
-  working-tree test files instead (the new behaviour at a glance).
+  working-tree test files instead (the new behaviour at a glance). Test files
+  of added or renamed syntaxes are listed as skipped.
 - Mutation check: `mutate.py <package>` mutates each syntax line changed
   since HEAD (`--lines`, `--context`, a regex select others) in a copy:
   patterns never match, scopes become a dummy, chain entries
@@ -150,8 +152,11 @@ each commit. The single calls, for the steps between:
 
 - File name `syntax_test_*`; header `<comment> SYNTAX TEST [options]
   "Packages/X/X.sublime-syntax" <end-comment>?`; options `partial-symbols`,
-  `reindent-unchanged`, `reindent-unindented`, `reindent`; several header
-  lines define several test syntaxes.
+  `reindent-unchanged`, `reindent-unindented`, `reindent`. Only the first
+  line is a header: further `SYNTAX TEST` lines are ignored, so testing
+  several syntaxes takes one test file each (generate them from one spec).
+- Test-only syntaxes (embedding hosts, derived variants) live below `tests/`,
+  are `hidden: true` and need unique names (`Test <what> in <syntax>`).
 - Assertion lines below tested line: `^` (columns under the carets),
   `<-` (column of comment start), `@@@ local-definition|global-definition|
   definition|reference|none` symbol tests (all symbols checked unless

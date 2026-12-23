@@ -60,6 +60,9 @@ References (read when needed):
 
 ## YAML pitfalls
 
+- A never-matching pattern (the "empty" default of a variable meant for
+  overriding) is `(?!x)x`, never `(?!)`: Sublime's engine matches a bare `(?!)`
+  as whole pattern or alternative (`(?=a|(?!))` matches everywhere).
 - Script edits: apply all replacements in memory, check that every anchor matched
   exactly once, write only if all matched (avoid half-applied edits). Beware
   heredoc/escaping layers when anchors contain backslashes.
@@ -234,6 +237,20 @@ References (read when needed):
   Before removing words from a variable (to match them elsewhere with another
   scope), grep every use: the same list often feeds lookaheads of other
   rules, which then stop matching.
+
+## Injections by embedding syntaxes
+
+Hosts (format strings, templates) `extends` a syntax and prepend its
+`prototype`-like contexts. A prepended rule wins ties at the same position, so:
+
+- every context pushed on the way to a name sets
+  `meta_include_prototype: false` (and gets comments, own or included), else
+  the placeholder is taken before the name context sees it. The setting of a
+  merely *included* context is ignored.
+- patterns a host's placeholders collide with (quotes, braces, the start of a
+  name) are variables the host overrides.
+- test with a test host and compare a real name to a placeholder in every
+  name position.
 
 ## Things that break other packages
 
