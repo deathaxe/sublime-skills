@@ -15,6 +15,6 @@ stlib.usage(__doc__)
 a = sys.argv[1:]
 opt = lambda k, d: a[a.index(k) + 1] if k in a else d
 runner = [x for i, x in enumerate(a) if not x.startswith('--') and a[i - 1] not in ('--max', '--timeout')][0]
-res = stlib.run(runner, int(opt('--timeout', 900)))
+res = stlib.run(runner, int(opt('--timeout', stlib.TIMEOUT)))
 print(res.out if '--raw' in a else stlib.summarize(res, int(opt('--max', 30))))
 sys.exit(0 if res.ok else 1)

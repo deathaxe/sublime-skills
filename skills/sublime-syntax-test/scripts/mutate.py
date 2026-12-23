@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """mutate.py <package_dir> [<line regex>] [--diff [REV]] [--lines A-B[,C-D]] [--context REGEX]
                  [--files GLOB] [--sub TEXT] [--delete] [--with DIR]... [--jobs N] [--timeout S] [--verbose]
-                 [--no-auto-with]
+                 [--no-auto-with] [--all-tests] [--resume LOG]
 
 Mutation check without touching the working tree: each selected syntax line is mutated
 in a copy of the package, the tests run, and a mutation no test notices is reported
@@ -24,18 +24,24 @@ Runners: --jobs copies (default 4) in ~/.cache/st-syntax-tests/auto/mut-<package
 each with a copy of the package plus --with links; sibling packages defining scopes the
 package embeds (`scope:source.regexp`) are linked automatically (--no-auto-with: off). The unmutated
 copy must be green first; a mutation run is stopped after --timeout seconds (default 10x the
-clean run, at least 30) and retried once. Output: UNCAUGHT lines, load-error lines, a summary;
---verbose prints every mutation. Exit 1 if anything is uncaught.
+clean run, at least 15) and retried once; an uncaught mutation is confirmed by a second run. Each mutation runs only the tests of syntaxes that
+see the mutated file (itself and those extending, including or embedding it; --all-tests:
+every test) and stops at the first failing assertion. --resume LOG keeps the results of
+finished mutations and skips them in the next run (for long checks; discarded as soon as a
+syntax or test changes). Output: UNCAUGHT lines, a summary (progress on stderr when more than
+500 are selected); one-shot keyword pops (`pop: 1` before a closing else-pop) are listed
+apart: only a repeated keyword catches them. --verbose prints every mutation. Exit 1 if
+anything is uncaught.
 
 Legacy form: mutate.py <runner_dir> <package_dir> <line regex> [--sub TEXT] [--files GLOB]
 """
-import concurrent.futures as cf, fnmatch, os, re, shutil, sys, threading
+import concurrent.futures as cf, fnmatch, hashlib, json, os, re, shutil, sys, threading, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import stlib
 stlib.usage(__doc__)
 
 a = sys.argv[1:]
-VALUED = ('--sub', '--files', '--lines', '--context', '--with', '--jobs', '--diff', '--timeout')
+VALUED = ('--sub', '--files', '--lines', '--context', '--with', '--jobs', '--diff', '--timeout', '--resume')
 opt = lambda k, d=None: a[a.index(k) + 1] if k in a and a.index(k) + 1 < len(a) else d
 # --diff takes an optional REV: only a following word naming a git revision
 rev_arg = None
@@ -134,8 +140,7 @@ for f in files:
         if mu is None:
             continue
         new, kind = mu
-        mutated = lines[:n - 1] + ([new] if new is not None else []) + lines[n:]
-        jobs.append((f, n, context_of(lines, n - 1), lines[n - 1].strip(), kind, '\n'.join(mutated), orig))
+        jobs.append((f, n, context_of(lines, n - 1), lines[n - 1].strip(), kind, new, orig))
 if not jobs:
     sys.exit('no lines selected%s' % (' (no changes since %s; use --lines/--context/<regex>)' % rev if rev else ''))
 
@@ -152,51 +157,134 @@ for k in range(njobs):
     else:
         r = stlib.make_runner('%s-%d' % (stlib.auto_runner('mut', pkg), k), link=withs, copy=[pkg])
     runners.append(r)
-import time
 t0 = time.time()
 base = stlib.run(runners[0])
-# a hung runner (seen: futex deadlock) must not stall the check: scale the timeout to the clean run
-timeout = int(opt('--timeout', max(30, 10 * (time.time() - t0))))
 if not base.ok:
     print('unmutated package is not green, mutations are meaningless:')
     print(stlib.summarize(base, 10))
     sys.exit(2)
+# a hung runner must not stall the check: scale the timeout to the clean run
+timeout = int(opt('--timeout', max(15, 10 * (time.time() - t0))))
+
+# only the tests of syntaxes that see the mutated file can notice the mutation
+tests = {t: stlib.header_syntax(open(os.path.join(pkg, t), encoding='utf-8').read()) for t in stlib.test_files(pkg)}
+installed = {r: set(tests) for r in runners}
+
+
+def needed_tests(f):
+    if '--all-tests' in a or legacy:
+        return set(tests)
+    seen = stlib.affected_syntaxes(pkg, f)
+    # a test without readable header always runs; no test at all: keep them all
+    return {t for t, syn in tests.items() if not syn or os.path.basename(syn) in seen} or set(tests)
+
+
+needed = {f: needed_tests(f) for f in {j[0] for j in jobs}}
+
+
+def mutate(new, n, orig):
+    """The mutated file (built per run: thousands of copies would not fit into memory)."""
+    lines = orig.split('\n')
+    return '\n'.join(lines[:n - 1] + ([new] if new is not None else []) + lines[n:])
+
+
+def install_tests(r, want):
+    dst = os.path.join(r, 'Data', 'Packages', os.path.basename(pkg))
+    for t in installed[r] - want:
+        os.unlink(os.path.join(dst, t))
+    for t in want - installed[r]:
+        shutil.copy(os.path.join(pkg, t), os.path.join(dst, t))
+    installed[r] = set(want)
+
+
+def one_shot(job):
+    """`pop: 1` of a keyword rule in a context ending with else-pop: without it the context
+    only waits for the next token, so mostly a repeated keyword tells the difference."""
+    f, n, ctx, text, kind, new, orig = job
+    if text != 'pop: 1' or kind != 'delete':
+        return False
+    L = orig.split('\n')
+    end = next((k for k in range(n, len(L)) if L[k].strip() and not L[k].startswith('    ')), len(L))
+    body = [l.strip() for l in L[n:end] if l.strip() and not l.strip().startswith('#')]
+    return bool(body) and body[-1] == '- include: else-pop'
+
+
+# --resume: results of finished mutations, valid while syntaxes and tests stay the same
+log, known = opt('--resume'), {}
+if log:
+    h = hashlib.sha1()
+    for d in [pkg] + [os.path.abspath(w) for w in withs]:
+        for root, dirs, fn in os.walk(d):
+            dirs[:] = sorted(x for x in dirs if x != '.git')
+            for x in sorted(fn):
+                if x.endswith('.sublime-syntax') or x.startswith('syntax_test_'):
+                    h.update(x.encode() + open(os.path.join(root, x), 'rb').read())
+    state = h.hexdigest()
+    if os.path.exists(log):
+        for l in open(log):
+            try:
+                e = json.loads(l)
+            except ValueError:  # cut off when the last run was killed
+                continue
+            if e['state'] == state:
+                known[e['key']] = e['flag']
+    logfile = open(log, 'a')
 
 free = list(runners)
 lock = threading.Lock()
+started, done = time.time(), [0, 0]
+FLAGS = {'fail': '', 'ok': 'UNCAUGHT', 'load': 'LOADERR', 'timeout': 'TIMEOUT', 'crash': 'TIMEOUT'}
 
 
 def check(job):
-    f, n, ctx, text, kind, mutated, orig = job
+    f, n, ctx, text, kind, new, orig = job
+    mutated = mutate(new, n, orig)
+    key = hashlib.sha1((f + '\0' + mutated).encode()).hexdigest() if log else None
+    if key in known:
+        with lock:
+            done[0] += 1
+        return job, known[key]
     with lock:
         r = free.pop()
     path = os.path.join(r, 'Data', 'Packages', os.path.basename(pkg), f)
     try:
+        if not legacy:
+            install_tests(r, needed[f])
         open(path, 'w').write(mutated)
-        res = stlib.run(r, timeout)
-        if res.timed_out:  # retry once: hangs are sporadic
-            res = stlib.run(r, timeout)
+        verdict = stlib.first_failure(r, timeout)
+        if verdict == 'ok':  # seen once: a run passing by mistake
+            verdict = stlib.first_failure(r, timeout)
+        flag = FLAGS[verdict]
     finally:
         open(path, 'w').write(orig)
         with lock:
             free.append(r)
-    flag = 'LOADERR' if res.load_errors else ('TIMEOUT' if res.timed_out else ('UNCAUGHT' if not res.failures else ''))
-    return job, flag, res
+    if flag == 'UNCAUGHT' and one_shot(job):
+        flag = 'ONESHOT'
+    with lock:
+        done[0] += 1; done[1] += 1
+        if log and flag != 'TIMEOUT':
+            logfile.write(json.dumps({'state': state, 'key': key, 'flag': flag}) + '\n'); logfile.flush()
+        if len(jobs) > 500 and done[1] % 250 == 0:
+            rate = done[1] / (time.time() - started)
+            print('%d of %d, %.1f/s, about %d min left' % (
+                done[0], len(jobs), rate, (len(jobs) - done[0]) / rate / 60), file=sys.stderr, flush=True)
+    return job, flag
 
 
 results = []
 with cf.ThreadPoolExecutor(njobs) as ex:
-    for job, flag, res in ex.map(check, jobs):
-        results.append((job, flag, res))
+    for job, flag in ex.map(check, jobs):
+        results.append((job, flag))
         f, n, ctx, text, kind = job[:5]
         if '--verbose' in a or flag == 'UNCAUGHT':
-            tests = sorted({x.file for x in res.failures})
-            print('%-8s %s:%d [%s] %s  (%s)%s' % (flag or 'caught', f, n, ctx, text[:60], kind,
-                  '' if flag else '  fails=%d %s' % (len(res.failures), ' '.join(tests))), flush=True)
-cnt = lambda fl: sum(1 for _, x, _ in results if x == fl)
-le = ['%s:%d' % (j[0], j[1]) for j, x, _ in results if x in ('LOADERR', 'TIMEOUT')]
-if le and '--verbose' not in a:
-    print('load errors/timeouts (not counted): ' + ', '.join(le))
-print('mutations %d: caught %d, uncaught %d, load errors %d' % (
-    len(results), cnt(''), cnt('UNCAUGHT'), len(le)))
+            print('%-8s %s:%d [%s] %s  (%s)' % (flag or 'caught', f, n, ctx, text[:60], kind), flush=True)
+cnt = lambda *fl: sum(1 for _, x in results if x in fl)
+for flag, note in (('ONESHOT', 'one-shot keyword pops, uncaught (acceptable)'), ('LOADERR', 'load errors (not counted)'),
+                   ('TIMEOUT', 'timeouts or crashes (not counted; an endless loop?)')):
+    hits = ['%s:%d' % (j[0], j[1]) for j, x in results if x == flag]
+    if hits and '--verbose' not in a:
+        print('%s: %s' % (note, ', '.join(hits)))
+print('mutations %d: caught %d, uncaught %d, one-shot %d, load errors %d, timeouts %d' % (
+    len(results), cnt(''), cnt('UNCAUGHT'), cnt('ONESHOT'), cnt('LOADERR'), cnt('TIMEOUT')))
 sys.exit(1 if cnt('UNCAUGHT') else 0)

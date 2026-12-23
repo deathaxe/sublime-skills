@@ -67,7 +67,15 @@ Runners:
   before each commit). Never mutate the working tree: the scripts work on
   copies.
 
-Verification (each one call):
+Hangs: `syntax_tests` sporadically hangs (sleeping or at full CPU) and very rarely
+passes by mistake. The scripts stop a run after 120 s (env
+`ST_SYNTAX_TESTS_TIMEOUT`), retry once and report it (`TIMEOUT`, `FAILED, not
+compared`); such a result is no result, run it again. A hang repeating on the same
+input is a loop in the syntax. Never run the binary without a time limit.
+
+Verification: `check.py <package>` runs all of it in parallel (full runner, dump
+diff, mutation check, red check, audits of `sublime-syntax-dev`); use it before
+each commit. The single calls, for the steps between:
 
 - Red check: `redcheck.py <package> [--rev HEAD]` runs the current tests
   against the syntaxes as of the revision and lists added code lines
@@ -85,6 +93,17 @@ Verification (each one call):
   `immediately-pop`, `set` a plain pop, `meta_include_prototype` turns on,
   other lines are deleted. Every mutation must fail a test (`UNCAUGHT`: add
   a fixture, or the rule is redundant and goes; load errors do not count).
+  Which of both: copy the package to another folder of the same name, remove the
+  rule there and compare edge cases with `probe.py <package> <syntax> -e CODE
+  --diff <copy>`. One-shot keyword pops (`pop: 1` before a closing `else-pop`) are
+  listed apart: only a repeated keyword catches them, no fixture needed.
+- Whole syntaxes take long (thousands of mutations): run `mutate.py --lines
+  1-99999 --resume <log>` in the background on a copy of the package; it reports
+  the remaining time and continues after an interruption.
+- Every `else-pop` needs a fixture with the incomplete clause, ended by the
+  terminator (`ALTER TABLE t ATTACH;`), asserting the terminator outside the
+  statement; every recovery bailout one with a following statement. These are the
+  most frequent gaps.
 - Every include in a dispatcher needs a fixture in each syntax that includes
   it: a mutation removing it from one derived syntax is uncaught when only a
   sibling's tests exercise the construct. Legacy empty switch-off contexts
@@ -99,7 +118,8 @@ Verification (each one call):
   [--before|--after <regex>]` (place by section: an anchor must match one
   line, else mkfix lists the matches and stops): state the scopes in a spec
   (`%bnf`, code lines, `%0`, `%seg`, `%tok`; see `--help`), columns, order,
-  merging and spacing are computed; hand-counted carets go wrong. Generated
+  merging and spacing are computed; hand-counted carets and columns go wrong: refer
+  to words and punctuation (`;`, `)#2`, `(#2..)#2`), also in `%seg` ranges. Generated
   assertions (`genfix.py`, `metacover.py --fill`) only complete the coverage
   of a fixture whose intent assertions were red, after reviewing every scope:
   dump-derived assertions lock in bugs (seen: `IS JSON OBJECT` asserted as
@@ -182,8 +202,10 @@ Verification (each one call):
 
 In `scripts/` (run with `python3 -I`, pass paths as arguments, `--help` for
 usage); syntax tree and audit scripts live in the `sublime-syntax-dev`
-skill. Everyday loop: `mkfix.py` → `runtests.py` → `redcheck.py` →
-`dumpdiff.py` → `mutate.py`.
+skill. Everyday loop: `mkfix.py` → `runtests.py` → `check.py`.
+
+- `check.py <package_dir> [--rev REV] [--jobs N] [--full RUNNER] [--no-mutate]` —
+  all checks before a commit in parallel, findings only.
 
 - `mkrunner.py <runner_dir> <package_dir>... | --all <Packages dir>` — create
   or refresh a runner with the packages linked (fast: the package and what it
@@ -200,11 +222,12 @@ skill. Everyday loop: `mkfix.py` → `runtests.py` → `redcheck.py` →
 - `dumpdiff.py <package_dir> [--rev REV] [--current]` — scope dump diff of the
   test files, old vs new syntaxes, grouped by kind of change.
 - `mutate.py <package_dir> [--diff REV | --lines A-B | --context RE | <regex>]
-  [--sub TEXT] [--delete] [--with DIR]... [--jobs N] [--verbose]` — mutation
-  check, prints
-  only UNCAUGHT lines and a summary.
-- `probe.py <package_dir> <syntax file> -e CODE...` — scopes of ad-hoc code,
-  one row per token (exploration only, never the source of assertions).
+  [--sub TEXT] [--delete] [--with DIR]... [--jobs N] [--resume LOG] [--verbose]` —
+  mutation check (runs only tests that see the file, stops at the first failure),
+  prints only UNCAUGHT lines and a summary.
+- `probe.py <package_dir> <syntax file> -e CODE... [--diff REV|DIR]` — scopes of
+  ad-hoc code, one row per token, or only the differences to a revision or another
+  copy (exploration only, never the source of assertions).
 - `fulldump.py <runner_dir> <syntax> <testfile> <out.json>` — scopes of every token
   of every fixture line, as JSON for the scripts below (`dumpdiff.py` covers
   the old/new comparison).

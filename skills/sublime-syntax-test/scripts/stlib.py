@@ -241,16 +241,62 @@ def auto_runner(purpose, pkg):
     return runner
 
 
-def run(runner, timeout=900):
-    # the runner has been seen hanging in a futex wait: always run with a timeout
+TIMEOUT = int(os.environ.get('ST_SYNTAX_TESTS_TIMEOUT', 120))  # seconds per attempt
+
+
+def run(runner, timeout=None, retries=1):
+    """Run the tests of a runner. The binary hangs sporadically (futex wait, or one thread
+    spinning): a run is stopped after `timeout` seconds and repeated `retries` times. The
+    result of a run that never finished has `timed_out` set: its output is incomplete."""
     cmd, cwd = runner_cmd(runner)
-    try:
-        p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, encoding='utf-8',
-                           errors='replace', timeout=timeout)
-        return Result(p.returncode, p.stdout + p.stderr)
-    except subprocess.TimeoutExpired as e:
-        out = (e.stdout or b'').decode() if isinstance(e.stdout, bytes) else (e.stdout or '')
-        return Result(-1, out, timed_out=True)
+    timeout = timeout or TIMEOUT
+    for left in range(retries, -1, -1):
+        try:
+            p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, encoding='utf-8',
+                               errors='replace', timeout=timeout)
+            return Result(p.returncode, p.stdout + p.stderr)
+        except subprocess.TimeoutExpired as e:
+            out = (e.stdout or b'').decode(errors='replace') if isinstance(e.stdout, bytes) else (e.stdout or '')
+            print('syntax_tests stopped after %ds in %s%s' % (
+                timeout, os.path.basename(runner), ', trying again' if left else ''), file=sys.stderr, flush=True)
+    return Result(-1, out, timed_out=True)
+
+
+def first_failure(runner, timeout=None, retries=1):
+    """'fail' as soon as one assertion fails (the rest of the run is skipped), 'load' on a
+    load error, 'ok' when all tests pass, 'crash' or 'timeout' when no attempt finished."""
+    import threading
+    cmd, cwd = runner_cmd(runner)
+    if not WINDOWS and shutil.which('stdbuf'):  # else the output arrives in one piece at the end
+        cmd = ['stdbuf', '-oL'] + cmd
+    for left in range(retries, -1, -1):
+        p = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                             encoding='utf-8', errors='replace')
+        late = threading.Event()
+        timer = threading.Timer(timeout or TIMEOUT, lambda: (late.set(), p.kill()))
+        timer.start()
+        state, at_test = None, False
+        try:
+            for l in p.stdout:
+                if re.match(r'(error parsing lexer|Error loading syntax file|error: failed to load)', l):
+                    state = 'load'; break
+                if at_test and l.startswith('error: '):
+                    state = 'fail'; break
+                at_test = bool(re.match(r'\S*syntax_test_\S+:\d+:\d+$', l))
+            if state:
+                p.kill()
+            p.wait()
+        finally:
+            timer.cancel(); p.stdout.close()
+        if state:
+            return state
+        if not late.is_set() and p.returncode == 0:
+            return 'ok'
+        # an exit code without a recognized failure is neither a passed nor a failed test
+        verdict = 'timeout' if late.is_set() else 'crash'
+        print('syntax_tests: %s in %s%s' % (verdict, os.path.basename(runner), ', trying again' if left else ''),
+              file=sys.stderr, flush=True)
+    return verdict
 
 
 def short_scopes(stack, base=True):
@@ -328,6 +374,25 @@ def test_files(pkg):
     return sorted(res)
 
 
+def affected_syntaxes(pkg, name):
+    """File names of the syntaxes of `pkg` that see a change of its syntax file `name`: itself
+    and every syntax extending, including or embedding it (by path or scope), transitively."""
+    texts = {}
+    for root, dirs, files in os.walk(pkg):
+        dirs[:] = [d for d in dirs if d != '.git']
+        texts.update({f: open(os.path.join(root, f), encoding='utf-8').read()
+                      for f in files if f.endswith('.sublime-syntax')})
+    scope = {f: (re.search(r'^scope:\s*([\w.+-]+)', t, re.M) or [None, None])[1] for f, t in texts.items()}
+    seen, todo = {name}, [name]
+    while todo:
+        n = todo.pop()
+        for f, t in texts.items():
+            if f not in seen and ('/' + n in t or scope.get(n) and re.search(
+                    r'\bscope:' + re.escape(scope[n]) + r'(?![\w.+-])', t)):
+                seen.add(f); todo.append(f)
+    return seen
+
+
 def comment_token(text):
     m = re.match(r'^(\S+)\s+SYNTAX TEST', text)
     return m.group(1) if m else '--'
@@ -355,7 +420,7 @@ def assertion_re(tok):
 
 # --- scope dumps ------------------------------------------------------------------
 
-def dump(runner, syntax, text, space=False, timeout=900, ext='.txt'):
+def dump(runner, syntax, text, space=False, timeout=None, ext='.txt'):
     """Scopes of every token of every code line of a test file text.
     Returns {'lines': [...], 'tokens': {line index: [[start, end, [scopes]], ...]}}."""
     L = text.split('\n')
@@ -379,9 +444,13 @@ def dump(runner, syntax, text, space=False, timeout=900, ext='.txt'):
                 out.append(pre + '^' * (len(l) - len(pre)) + ' xxx.bogus')
     try:
         open(os.path.join(d, 'syntax_test_tok' + ext), 'w').write('\n'.join(out) + '\n')
-        r = run(runner, timeout).out
+        result = run(runner, timeout)
     finally:
         shutil.rmtree(d)
+    r = result.out
+    # never compare or print the scopes of an unfinished run
+    if result.timed_out:
+        raise RuntimeError('no scope dump of %s: syntax_tests timed out in %s' % (syntax, runner))
     src_of = {}
     n = 0
     for k, l in enumerate(out[1:], 2):
@@ -404,6 +473,9 @@ def dump(runner, syntax, text, space=False, timeout=900, ext='.txt'):
         if m and cur is not None and 'did not match' not in l:
             a = len(m.group(1)) - 1; b = a + len(m.group(2))
             res[cur][a] = (a, b, m.group(3).split()[1:])
+    if not res and any(l.strip() for l in L[1:]):
+        raise RuntimeError('no scope dump of %s: %s' % (
+            syntax, '; '.join(result.load_errors) or 'syntax_tests printed no scopes (exit %s)' % result.rc))
     return {'lines': L, 'tokens': {str(k): sorted(v.values()) for k, v in res.items()}}
 
 

@@ -21,7 +21,8 @@ no placement option) appends to the file.
 Spec (one directive per line; every other non-empty line is a code line, verbatim;
 `%%` at the start escapes a code line beginning with `%`):
 
-  %bnf <grammar comment>      starts a fixture (written as `<comment token> <text>`)
+  %bnf <grammar comment>      starts a fixture (written as `<comment token> <text>`); directly
+                              following %bnf lines continue the comment (their indentation is kept)
   <code line>                 a line of the fixture; directives below refer to the last one
   %0 <selector>               `<-` assertion (column 0)
   %seg <ref> <selector>       segment from <ref> up to the next %seg of the line (or the
@@ -32,7 +33,9 @@ Spec (one directive per line; every other non-empty line is a code line, verbati
 
 <ref>: a word, matched whole (`v` does not match inside `VIEW` or `dbo.v`); `word#n` its
 n-th occurrence; an int column; `"10"` the literal word 10; `$` the last column; `eol`
-the newline column (assert what follows a construct ending at the line end). A segment or token starting at column
+the newline column (assert what follows a construct ending at the line end). Prefer references to counted columns,
+punctuation included: `(`, `)#2`, `;`, `(#2..)#2`. A segment without `..` runs up to the next one,
+the space after a `)` included. A segment or token starting at column
 0 is asserted from the first assertable column. Example:
 
   %bnf if <expression> then <statement> end
@@ -79,6 +82,11 @@ def find(line, ref):
 
 def span(line, ref):
     a, _, b = ref.partition('..')
+    if a and b:
+        try:
+            return find(line, ref)  # a word with dots, e.g. `dbo..t`
+        except ValueError:
+            pass
     s = find(line, a)[0]
     e = find(line, b)[1] if b else find(line, a)[1]
     return s, e
@@ -147,7 +155,11 @@ def build(spec, comment, space, merge):
     for n, l in enumerate(spec.split('\n'), 1):
         try:
             if l.startswith('%bnf'):
-                flush(); code = None
+                flush()
+                if code is None and cur and cur[-1].startswith(comment + ' '):
+                    cur.append(comment + ' ' + l[4:].rstrip()[1:])  # continues the comment
+                    continue
+                code = None
                 cur = [comment + ' ' + l[4:].strip()]
                 fixtures.append(cur)
             elif l.startswith('%%') or (l.strip() and not l.startswith('%')):

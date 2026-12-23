@@ -31,6 +31,8 @@ for t in tests:  # current tests over the old syntaxes
     open(os.path.join(old, t), 'w').write(open(os.path.join(pkg, t)).read())
 stlib.make_runner(runner, link=withs + [old])
 res = stlib.run(runner)
+if res.timed_out:
+    print('TIMEOUT: no red check'); sys.exit(2)
 if res.load_errors:
     print('LOAD ERRORS at %s (not a red check):' % rev); print('\n'.join(res.load_errors)); sys.exit(2)
 failing_a = {}

@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""check.py <package_dir> [--rev REV] [--jobs N] [--full RUNNER] [--dump-lines N] [--no-mutate]
+
+All checks before a commit in one call, in parallel, each with a time limit:
+
+  full        every test of the full runner (default ~/.cache/st-syntax-tests/full, made with
+              `mkrunner.py --all`; missing: the package alone is tested and that is said)
+  dump diff   dumpdiff.py: scope changes of existing fixtures since REV (default HEAD); each
+              must be intended, refactorings show none
+  mutations   mutate.py --diff REV with --jobs runners (default 2)
+  red check   redcheck.py: added code lines without an assertion failing at REV
+  audits      tree_sort --check, tree_audit, prepend_audit and bnf_audit of the
+              sublime-syntax-dev skill next to this one, `git diff --check`, long comment lines
+              (over 100 columns, URLs excepted)
+
+Prints a section per check, its findings only. Exit 0 when tests, mutations and audits are
+clean, 1 on findings, 2 when a check did not finish. Scope changes and green new assertions
+are listed for review and do not fail.
+"""
+import concurrent.futures as cf, glob, os, re, signal, subprocess, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import stlib
+stlib.usage(__doc__)
+
+a = sys.argv[1:]
+opt = lambda k, d: a[a.index(k) + 1] if k in a else d
+VALUED = ('--rev', '--jobs', '--full', '--dump-lines')
+pkg = os.path.abspath([x for i, x in enumerate(a) if not x.startswith('--') and not (i and a[i - 1] in VALUED)][0])
+rev, limit = opt('--rev', 'HEAD'), int(opt('--dump-lines', 30))
+HERE = os.path.dirname(os.path.abspath(__file__))
+DEV = os.path.join(HERE, '..', '..', 'sublime-syntax-dev', 'scripts')
+
+
+def script(path, *args, seconds=600):
+    """(exit code or None on timeout, output); the whole process group ends with the limit."""
+    p = subprocess.Popen([sys.executable, '-I', path] + list(args), cwd=pkg, stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT, text=True, start_new_session=True)
+    try:
+        return p.communicate(timeout=seconds)[0], p.returncode
+    except subprocess.TimeoutExpired:
+        os.killpg(p.pid, signal.SIGKILL)
+        return p.communicate()[0] + 'stopped after %ds' % seconds, None
+
+
+def base_first(files):
+    depth = {}
+    ext = {f: re.search(r'^extends:.*/([^/\n]+)$', open(os.path.join(pkg, f)).read(), re.M) for f in files}
+    def d(f):
+        return 1 + d(ext[f][1].strip()) if ext.get(f) and ext[f][1].strip() in ext else 0
+    return sorted(files, key=lambda f: (d(f), f))
+
+
+def audits():
+    out, bad = [], False
+    syn = base_first([os.path.basename(f) for f in glob.glob(os.path.join(glob.escape(pkg), '*.sublime-syntax'))])
+    if not syn:
+        return 'no syntaxes', 0
+    if os.path.isdir(DEV):
+        s, rc = script(os.path.join(DEV, 'tree_sort.py'), '--check', *syn)
+        if rc:
+            out.append('tree_sort: ' + s.strip())
+        s, rc = script(os.path.join(DEV, 'tree_audit.py'), *syn)
+        out += ['tree_audit: ' + l for l in s.split('\n') if l.strip() and not re.search(r': 0\b|=====', l)]
+        s, rc = script(os.path.join(DEV, 'prepend_audit.py'), *syn)
+        out += ['prepend_audit: ' + l for l in s.split('\n') if l.strip()]
+        for kind in ('dup', 'undefined', 'mismatch', 'undocumented', 'style', 'nolink'):
+            s, rc = script(os.path.join(DEV, 'bnf_audit.py'), *syn, '--list', kind)
+            out += ['bnf_audit %s: %s' % (kind, l) for l in s.split('\n')[6:] if l.strip()]
+    else:
+        out.append('sublime-syntax-dev skill not found: audits skipped')
+    out += ['git: ' + l for l in stlib.git(pkg, 'diff', '--check', rev, check=False).split('\n')
+            if l.strip() and not re.search(r'syntax_test_.*leftover conflict marker', l)]  # a fixture
+    for l in stlib.git(pkg, 'diff', '-U0', rev, '--', '*.sublime-syntax', check=False).split('\n'):
+        if re.match(r'\+\s*#', l) and len(l) > 101 and '://' not in l:
+            out.append('long comment: ' + l[1:90].strip())
+    return '\n'.join(out) or 'clean', 1 if out else 0
+
+
+full = os.path.expanduser(opt('--full', os.path.join(stlib.CACHE, 'full')))
+note = ''
+if not os.path.exists(os.path.join(full, 'syntax_tests')):
+    note = 'no full runner (mkrunner.py --all): only the package itself was tested\n'
+    full = stlib.make_runner(stlib.auto_runner('check', pkg), link=stlib.auto_withs(pkg, [], a) + [pkg])
+tool = lambda n, *args: script(os.path.join(HERE, n), *args)
+checks = [('full', lambda: tool('runtests.py', full)),
+          ('dump diff', lambda: tool('dumpdiff.py', pkg, '--rev', rev)),
+          ('red check', lambda: tool('redcheck.py', pkg, '--rev', rev)),
+          ('audits', audits)]
+if '--no-mutate' not in a:
+    checks.insert(2, ('mutations', lambda: tool('mutate.py', pkg, '--diff', rev, '--jobs', opt('--jobs', '2'))))
+worst = 0
+with cf.ThreadPoolExecutor(3) as ex:  # the slow ones first, the quick ones as slots get free
+    futures = [(n, ex.submit(f)) for n, f in checks]
+    for name, fu in futures:
+        out, rc = fu.result()
+        lines = [l for l in out.split('\n') if l.strip()]
+        if name == 'dump diff':
+            lines = [l for l in lines if not l.endswith(': no changes')] or ['no changes']
+        if name == 'mutations' and 'no lines selected' in out:
+            rc = 0
+        if name == 'full' and note:
+            lines.insert(0, note.strip())
+        print('== ' + name)
+        print('\n'.join(l[:240] for l in lines[:limit]) + ('\n... %d more lines' % (len(lines) - limit) if len(lines) > limit else ''))
+        if rc is None or rc == 2 or rc < 0:
+            worst = 2
+        elif rc and name in ('full', 'mutations', 'audits'):
+            worst = max(worst, 1)
+print('== ' + ('clean' if not worst else 'findings, see above' if worst == 1 else 'a check did not finish, see above'))
+sys.exit(worst)

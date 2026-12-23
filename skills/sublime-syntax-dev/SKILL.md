@@ -49,7 +49,8 @@ References (read when needed):
    each edit batch, the full runner before finishing, both through
    `runtests.py` (runners: `mkrunner.py`); audit touched syntaxes with
    `prepend_audit.py`, `duprules.py`, `tree_audit.py`, `tree_sort.py
-   --check`.
+   --check`, `bnf_audit.py` (`check.py` of `sublime-syntax-test` runs them all but
+   `duprules.py`, with the tests).
 5. Report what changed, tests added or changed (with reasons), fast and full
    runner results, open items. No commits, pushes or PRs unless asked. Asked
    to commit fixes individually: one commit per fix with its syntax change,
@@ -276,3 +277,7 @@ assertion and mutation scripts live in the `sublime-syntax-test` skill.
 - `prepend_audit.py <syntax> ...` — `meta_prepend` contexts that begin with a
   catch-all and therefore shadow the base context (includes are resolved
   through the `extends` chain).
+- `bnf_audit.py <base syntax> <dialect>... [--list dup|undefined|mismatch|undocumented|style|nolink]`
+  — grammar comments: repeated, undefined or misnamed productions, contexts without
+  one, missing links (base first; without `--list` counts only). A statement context
+  may alias its production: `# <create schema statement> ::= <schema definition>`.

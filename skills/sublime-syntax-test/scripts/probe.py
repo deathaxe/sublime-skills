@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """probe.py <package_dir|runner_dir> <syntax> (<file> | -e CODE ...) [--with DIR]... [--comment TOK] [--ws] [--json OUT]
+         [--diff REV|DIR]
 
 Print the scopes of code compactly, to explore behaviour (edge cases, look-alikes)
 before writing intent assertions. <syntax> is the path used in test headers
@@ -7,9 +8,12 @@ before writing intent assertions. <syntax> is the path used in test headers
 (-e, repeatable) or a file (without test header; assertion lines are skipped). Output per
 line: `L<n>| code`, then one row per token `col-col 'text' scopes` (base scope dropped,
 whitespace tokens only with --ws). A package_dir gets its own runner
-(~/.cache/st-syntax-tests/auto/probe-<package>). Never derive intent assertions from it.
+(~/.cache/st-syntax-tests/auto/probe-<package>).
+--diff prints only the lines whose scopes differ from the package as of a git revision or in
+another folder of the same name (`-` there, `+` in <package_dir>), e.g. a copy without a rule
+that may be redundant; exit 1 on differences. Never derive intent assertions from it.
 """
-import json, os, sys
+import difflib, json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import stlib
 stlib.usage(__doc__, 2)
@@ -17,8 +21,9 @@ stlib.usage(__doc__, 2)
 a = sys.argv[1:]
 withs = [a[i + 1] for i, x in enumerate(a) if x == '--with']
 codes = [a[i + 1] for i, x in enumerate(a) if x == '-e']
-pos = [x for i, x in enumerate(a) if not x.startswith('-') and a[i - 1] not in ('--with', '-e', '--json', '--comment')]
+pos = [x for i, x in enumerate(a) if not x.startswith('-') and a[i - 1] not in ('--with', '-e', '--json', '--comment', '--diff')]
 target, syn = os.path.abspath(pos[0]), pos[1]
+other = a[a.index('--diff') + 1] if '--diff' in a else None
 withs = stlib.auto_withs(target, withs, a)  # embedded packages (--no-auto-with: off)
 if not syn.startswith('Packages/'):
     syn = 'Packages/%s/%s' % (os.path.basename(target), syn)
@@ -37,14 +42,43 @@ if not tok and not os.path.exists(os.path.join(target, 'syntax_tests')):
 if not tok:
     sys.exit('comment token unknown: pass --comment TOKEN')
 text = '%s SYNTAX TEST "%s"\n%s\n' % (tok, syn, body)
-d = stlib.dump(runner, syn, text)
+
+
+def rows(d):
+    """[(code line header, token rows)] of a dump."""
+    out = []
+    for k in sorted(d['tokens'], key=int):
+        line = d['lines'][int(k)]
+        out.append(('L%d| %s' % (int(k), line), [
+            '   %3d-%-3d %-14r %s' % (s, e, line[s:e][:14], stlib.short_scopes(' '.join(sc)) or '(base scope only)')
+            for s, e, sc in d['tokens'][k] if line[s:e].strip() or '--ws' in a]))
+    return out
+
+
+try:
+    d = stlib.dump(runner, syn, text)
+    if other:
+        if os.path.isdir(other):
+            src = os.path.abspath(other)
+        else:
+            src = stlib.export_rev(target, other, os.path.join(stlib.auto_runner('probe-src', target),
+                                                               os.path.basename(target)))
+        if os.path.basename(src) != os.path.basename(target):
+            sys.exit('--diff: the other folder must be named %s, too' % os.path.basename(target))
+        old = stlib.dump(stlib.make_runner(stlib.auto_runner('probe-old', target), link=withs + [src]), syn, text)
+except RuntimeError as e:
+    sys.exit(str(e))
 if '--json' in a:
     json.dump(d, open(a[a.index('--json') + 1], 'w'))
-L = d['lines']
-for k in sorted(d['tokens'], key=int):
-    line = L[int(k)]
-    print('L%d| %s' % (int(k), line))
-    for s, e, sc in d['tokens'][k]:
-        if not line[s:e].strip() and '--ws' not in a:
-            continue
-        print('   %3d-%-3d %-14r %s' % (s, e, line[s:e][:14], stlib.short_scopes(' '.join(sc)) or '(base scope only)'))
+if not other:
+    for head, toks in rows(d):
+        print('\n'.join([head] + toks))
+    sys.exit()
+differ = 0
+for (head, new), (_, was) in zip(rows(d), rows(old)):
+    if new != was:
+        differ += 1
+        print(head)
+        print('\n'.join(l for l in difflib.ndiff(was, new) if l[0] in '+-'))
+print('%d lines differ from %s' % (differ, other) if differ else 'no differences to %s' % other)
+sys.exit(1 if differ else 0)
