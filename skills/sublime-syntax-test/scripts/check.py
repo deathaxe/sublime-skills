@@ -111,7 +111,7 @@ with cf.ThreadPoolExecutor(3) as ex:  # the slow ones first, the quick ones as s
         print('== ' + name)
         report += ['== ' + name] + lines
         shown = lines
-        if len(lines) > limit:
+        if len(lines) > limit + 1:  # else cutting saves nothing
             cut = True
             shown = lines[:limit] + ['... %d more lines' % (len(lines) - limit - 1), lines[-1]]
         print('\n'.join(l[:240] for l in shown))
