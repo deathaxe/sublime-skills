@@ -80,6 +80,14 @@ def audits():
 
 full = os.path.expanduser(opt('--full', os.path.join(stlib.CACHE, 'full')))
 note = ''
+linked = os.path.join(full, 'Data', 'Packages', os.path.basename(os.path.abspath(pkg)))
+if os.path.islink(linked) and os.path.realpath(linked) != os.path.realpath(pkg):
+    # the full runner links another checkout (git worktree): this one needs its own
+    full = stlib.auto_runner('full', pkg)
+    out, rc = script(os.path.join(HERE, 'mkrunner.py'), full, '--all',
+                     os.path.dirname(os.path.abspath(pkg)))
+    if rc:
+        sys.exit(out)
 if not os.path.exists(os.path.join(full, 'syntax_tests')):
     note = 'no full runner (mkrunner.py --all): only the package itself was tested\n'
     full = stlib.make_runner(stlib.auto_runner('check', pkg), link=stlib.auto_withs(pkg, [], a) + [pkg])
