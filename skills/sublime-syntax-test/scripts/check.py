@@ -17,6 +17,7 @@ Prints a section per check, its findings only. A section longer than --dump-line
 is cut, its last line (the check's summary) is kept and the whole report is named. Exit 0 when tests, mutations and audits are
 clean, 1 on findings, 2 when a check did not finish. Scope changes and green new assertions
 are listed for review and do not fail.
+Without a syntax file changed since REV only the tests and audits run.
 """
 import concurrent.futures as cf, glob, os, re, signal, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -89,6 +90,11 @@ checks = [('full', lambda: tool('runtests.py', full)),
           ('audits', audits)]
 if '--no-mutate' not in a:
     checks.insert(2, ('mutations', lambda: tool('mutate.py', pkg, '--diff', rev, '--jobs', opt('--jobs', '2'))))
+SYNTAXES = ('--', '*.sublime-syntax')
+if not (stlib.git(pkg, 'diff', '--name-only', rev, *SYNTAXES).strip()
+        or stlib.git(pkg, 'ls-files', '--others', '--exclude-standard', *SYNTAXES).strip()):
+    print('== no syntax changed since %s: dump diff, mutations and red check skipped' % rev)
+    checks = [c for c in checks if c[0] in ('full', 'audits')]
 worst = 0
 report, cut = [], False
 with cf.ThreadPoolExecutor(3) as ex:  # the slow ones first, the quick ones as slots get free
