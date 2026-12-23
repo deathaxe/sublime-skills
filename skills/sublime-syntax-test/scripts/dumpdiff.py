@@ -8,7 +8,8 @@ By default the test files as of REV are dumped (the snapshot: what existed must 
 change unless intended); --current dumps the working-tree test files instead. Refactorings
 must print no changes. Runners: ~/.cache/st-syntax-tests/auto/dd-{old,new}-<package>.
 Test files whose assertions are all written `<token> ^` (MySQL `-- `) are dumped that way;
---space-after-comment forces it for all files. Dumps run in parallel (two runners per side).
+--space-after-comment forces it for all files.
+Test files whose syntax exists on one side only (added, renamed) are skipped. Dumps run in parallel (two runners per side).
 Exit 0 when nothing changed, 1 on changes, 2 when a dump failed (timeout, load error).
 """
 import concurrent.futures as cf, fnmatch, os, queue, sys
@@ -50,6 +51,10 @@ for t in stlib.test_files(src):
     text = open(os.path.join(src, t)).read()
     syn = stlib.header_syntax(text)
     ext = os.path.splitext(t)[1]
+    gone = [s for s, tree in (('old', old), ('new', pkg)) if stlib.missing_in(tree, name, syn)]
+    if gone:  # added, removed or renamed: nothing to compare
+        print('%s: skipped, %s is not in the %s tree' % (os.path.basename(t), syn, ' and '.join(gone)))
+        continue
     sp = space or stlib.needs_space(text)
     work.append((t, [pool.submit(dump, side, syn, text, sp, ext=ext) for side in ('old', 'new')]))
 failed = False

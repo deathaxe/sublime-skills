@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """redcheck.py <package_dir> [--rev REV] [--with DIR]... [--verbose] [--max N]
 
-Red check in one call: runs the package's *current* test files against its syntaxes as of
+Red check in one call: runs the package's *current* test files (and the syntaxes added
+since below `tests/` folders, i.e. test hosts) against its syntaxes as of
 REV (default HEAD) in an own runner (~/.cache/st-syntax-tests/auto/red-<package>), then
 reports per test file the assertion lines added or changed since REV and which of them
 pass at REV. A new assertion passing before the change tests nothing new: it must be a
@@ -26,6 +27,9 @@ old = stlib.export_rev(pkg, rev, os.path.join(stlib.auto_runner('red-src', pkg),
 tests = stlib.test_files(pkg)
 for t in stlib.test_files(old):
     os.unlink(os.path.join(old, t))
+for h in stlib.new_test_syntaxes(pkg, old):  # test hosts added since REV run over the old syntaxes
+    os.makedirs(os.path.dirname(os.path.join(old, h)), exist_ok=True)
+    open(os.path.join(old, h), 'w').write(open(os.path.join(pkg, h)).read())
 for t in tests:  # current tests over the old syntaxes
     os.makedirs(os.path.dirname(os.path.join(old, t)) or old, exist_ok=True)
     open(os.path.join(old, t), 'w').write(open(os.path.join(pkg, t)).read())

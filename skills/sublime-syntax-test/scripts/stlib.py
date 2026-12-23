@@ -374,6 +374,24 @@ def test_files(pkg):
     return sorted(res)
 
 
+def new_test_syntaxes(pkg, old):
+    """Syntaxes below a `tests` folder of `pkg` (relative paths) missing in the tree `old`."""
+    res = []
+    for root, dirs, files in os.walk(pkg):
+        dirs[:] = [d for d in dirs if d != '.git']
+        rel = os.path.relpath(root, pkg)
+        if 'tests' in rel.split(os.sep):
+            res += [os.path.join(rel, f) for f in files if f.endswith('.sublime-syntax')
+                    and not os.path.exists(os.path.join(old, rel, f))]
+    return sorted(res)
+
+
+def missing_in(tree, name, syntax):
+    """True when `syntax` (a test header path) names a file of package `name` not in `tree`."""
+    pre = 'Packages/%s/' % name
+    return syntax.startswith(pre) and not os.path.exists(os.path.join(tree, syntax[len(pre):]))
+
+
 def affected_syntaxes(pkg, name):
     """File names of the syntaxes of `pkg` that see a change of its syntax file `name`: itself
     and every syntax extending, including or embedding it (by path or scope), transitively."""
