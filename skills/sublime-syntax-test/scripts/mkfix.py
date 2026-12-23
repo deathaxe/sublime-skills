@@ -18,9 +18,14 @@ never inside it; the REGEX must match exactly one line (of the section, or of th
 or pick one with --nth N (1-based). Section header lines never count as matches. --end (or
 no placement option) appends to the file.
 
+A file with sections needs a placement: --section, --before, --after, %section or an explicit
+--end. %section titles are whole header titles; a missing section is created among the sections
+starting with the same word, else in alphabetical order (not with --before/--after).
+
 Spec (one directive per line; every other non-empty line is a code line, verbatim;
 `%%` at the start escapes a code line beginning with `%`):
 
+  %section <title>            section of the following fixtures (until the next %section)
   %bnf <grammar comment>      starts a fixture (written as `<comment token> <text>`); directly
                               following %bnf lines continue the comment (their indentation is kept)
   <code line>                 a line of the fixture; directives below refer to the last one
@@ -132,8 +137,9 @@ def fixture(bnf, line, col0, segments, tokens, mysql=False, comment='--'):
     return '\n'.join([comment + ' ' + bnf, line] + assertions(line, col0, segs, toks, comment, mysql, False, sort=False)) + '\n'
 
 
-def build(spec, comment, space, merge):
-    fixtures, cur, code = [], None, None
+def build(spec, comment, space, merge, titles=None):
+    """The fixtures of a spec; `titles` collects the %section title (or None) of each."""
+    fixtures, cur, code, title = [], None, None, None
     pend = {}
 
     def flush():
@@ -154,7 +160,12 @@ def build(spec, comment, space, merge):
 
     for n, l in enumerate(spec.split('\n'), 1):
         try:
-            if l.startswith('%bnf'):
+            if l.startswith('%section'):
+                flush()
+                title, code = l[8:].strip(), None
+                if not title:
+                    raise ValueError('%section without a title')
+            elif l.startswith('%bnf'):
                 flush()
                 if code is None and cur and cur[-1].startswith(comment + ' '):
                     cur.append(comment + ' ' + l[4:].rstrip()[1:])  # continues the comment
@@ -162,6 +173,8 @@ def build(spec, comment, space, merge):
                 code = None
                 cur = [comment + ' ' + l[4:].strip()]
                 fixtures.append(cur)
+                if titles is not None:
+                    titles.append(title)
             elif l.startswith('%%') or (l.strip() and not l.startswith('%')):
                 flush()
                 cur.append(l[1:] if l.startswith('%%') else l)
@@ -241,6 +254,33 @@ def place(L, comment, section, before, after, nth):
     return k, where
 
 
+def new_section(L, comment, title):
+    """Add an empty section in sorted place among those starting with the same word."""
+    secs = sections(L, comment)
+    key = title.lower()
+    kin = [s for s in secs if s[0].lower().split()[:1] == key.split()[:1]] or secs
+    later = [s for s in kin if s[0].lower() > key]
+    k = later[0][1] if later else kin[-1][3] if kin else len(L)
+    rule = L[secs[0][1]] if secs else comment + ' ' + '-' * 76
+    head, tail = L[:k], L[k:]
+    while head and not head[-1].strip():
+        head.pop()
+    L[:] = head + ['', rule, comment + ' ' + title, rule, ''] + tail
+
+
+def insert(L, comment, fixtures, section, before, after, nth):
+    """Insert into L in place; returns (first line number, note) of the report."""
+    k, where = place(L, comment, section, before, after, nth)
+    block = '\n\n'.join('\n'.join(f) for f in fixtures)
+    head, tail = L[:k], L[k:]
+    while head and not head[-1].strip():
+        head.pop()
+    while tail and not tail[0].strip():
+        tail.pop(0)
+    L[:] = head + [''] + block.split('\n') + ([''] + tail if tail else [])
+    return len(head) + 2, where
+
+
 def main():
     if len(sys.argv) < 2 or sys.argv[1] in ('-h', '--help'):
         print(__doc__.strip()); sys.exit(0)
@@ -250,22 +290,31 @@ def main():
     into = opt('--into')
     text = open(into).read() if into else None
     comment = opt('--comment') or (re.match(r'^(\S+)\s+SYNTAX TEST', text).group(1) if text else '--')
-    fx = build(spec, comment, '--space' in a, '--no-merge' not in a)
-    block = '\n\n'.join('\n'.join(f) for f in fx)
+    titles = []
+    fx = build(spec, comment, '--space' in a, '--no-merge' not in a, titles)
     if not into:
-        print(block)
+        print('\n\n'.join('\n'.join(f) for f in fx))
         return
     L = text.rstrip('\n').split('\n')
-    k, where = place(L, comment, opt('--section'), opt('--before'), opt('--after'), opt('--nth'))
-    head, tail = L[:k], L[k:]
-    while head and not head[-1].strip():
-        head.pop()
-    while tail and not tail[0].strip():
-        tail.pop(0)
-    new = head + [''] + block.split('\n') + ([''] + tail if tail else [])
-    open(into, 'w').write('\n'.join(new) + '\n')
-    print('inserted %d fixtures (%d lines) at line %d of %s%s' % (
-        len(fx), block.count('\n') + 1, len(head) + 2, os.path.basename(into), where))
+    anchor = opt('--before') or opt('--after')
+    if anchor and any(titles):
+        sys.exit('%section cannot be combined with --before/--after')
+    if None in titles and not (anchor or opt('--section') or '--end' in a) and sections(L, comment):
+        sys.exit('%s has sections: place with --section, %%section or --before/--after '
+                 '(--end appends on purpose)' % os.path.basename(into))
+    groups = {}
+    for title, f in zip(titles, fx):
+        groups.setdefault(title or opt('--section'), []).append(f)
+    report = []
+    for title, group in groups.items():
+        if title and title != opt('--section') and not any(
+                s[0].lower() == title.lower() for s in sections(L, comment)):
+            new_section(L, comment, title)
+        line, where = insert(L, comment, group, title, opt('--before'), opt('--after'), opt('--nth'))
+        report.append('inserted %d fixtures at line %d of %s%s' % (
+            len(group), line, os.path.basename(into), where))
+    open(into, 'w').write('\n'.join(L) + '\n')  # only after every group was placed
+    print('\n'.join(report))
 
 
 if __name__ == '__main__':

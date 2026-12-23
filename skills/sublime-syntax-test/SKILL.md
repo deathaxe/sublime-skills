@@ -115,7 +115,8 @@ each commit. The single calls, for the steps between:
 ## Writing assertions
 
 - Intent fixtures with `mkfix.py <spec> --into <test file> --section <title>
-  [--before|--after <regex>]` (place by section: an anchor must match one
+  [--before|--after <regex>]`, or `%section <title>` lines in the spec (files
+  with sections are never appended to by default; place by section: an anchor must match one
   line, else mkfix lists the matches and stops): state the scopes in a spec
   (`%bnf`, code lines, `%0`, `%seg`, `%tok`; see `--help`), columns, order,
   merging and spacing are computed; hand-counted carets and columns go wrong: refer
