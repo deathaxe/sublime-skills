@@ -140,7 +140,7 @@ for f in files:
     vstart = next((i for i, l in enumerate(lines) if l.startswith('variables:')), len(lines))
     for n in selected(f, lines):
         mu = mutation(lines[n - 1], n - 1 > vstart)
-        if mu is None or mu[0] == lines[n - 1]:  # nothing would change
+        if mu is None or (mu[0] or '').replace("'", '') == lines[n - 1].replace("'", ''):  # no-op
             continue
         new, kind = mu
         jobs.append((f, n, context_of(lines, n - 1), lines[n - 1].strip(), kind, new, orig))
