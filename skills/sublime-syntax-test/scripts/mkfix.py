@@ -162,7 +162,7 @@ def build(spec, comment, space, merge, titles=None):
         try:
             if l.startswith('%section'):
                 flush()
-                title, code = l[8:].strip(), None
+                title, cur, code = l[8:].strip(), None, None  # ends the fixture
                 if not title:
                     raise ValueError('%section without a title')
             elif l.startswith('%bnf'):
