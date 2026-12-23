@@ -15,7 +15,7 @@ Selection (syntax files matching --files, default *.sublime-syntax):
   <line regex>       lines matching it (combine with --sub TEXT: regex replacement)
 
 Mutation per line (--delete: always delete the line):
-  match/escape/variable value -> never-matching '(?!)'   scope/meta_scope/captures -> dummy
+  match/escape/variable value -> never-matching '(?!x)x'   scope/meta_scope/captures -> dummy
   meta_include_prototype: false -> true                    set: X -> pop: 1 (keep the pop)
   chain entry `- ctx` -> `- immediately-pop` (or deleted)  everything else -> deleted
 Comments, section lines and context headers are skipped.
@@ -95,6 +95,9 @@ def selected(f, lines):
     return sorted(sel)
 
 
+# a bare `(?!)`, as whole pattern or alternative, matches in Sublime's engine
+NEVER = '(?!x)x'
+
 def mutation(l, in_vars):
     """(mutated line or None to delete, kind) or None to skip."""
     s = l.strip()
@@ -109,7 +112,7 @@ def mutation(l, in_vars):
     if m:
         if m.group(3) in ('|', '|-', '>', '>-', ''):
             return None
-        return ind + (m.group(1) or '') + m.group(2) + ": '(?!)'", 'never-match'
+        return ind + (m.group(1) or '') + m.group(2) + ": '%s'" % NEVER, 'never-match'
     m = re.match(r'^(- )?(scope|meta_scope|meta_content_scope|embed_scope):', s)
     if m:
         return ind + (m.group(1) or '') + m.group(2) + ': mutant.dummy', 'dummy-scope'
@@ -126,7 +129,7 @@ def mutation(l, in_vars):
         name, _, val = s.partition(':')
         if val.strip() in ('|', '|-', '>', '>-'):
             return None
-        return ind + name + ": '(?!)'", 'never-variable'
+        return ind + name + ": '%s'" % NEVER, 'never-variable'
     return None, 'delete'
 
 
@@ -137,7 +140,7 @@ for f in files:
     vstart = next((i for i, l in enumerate(lines) if l.startswith('variables:')), len(lines))
     for n in selected(f, lines):
         mu = mutation(lines[n - 1], n - 1 > vstart)
-        if mu is None:
+        if mu is None or mu[0] == lines[n - 1]:  # nothing would change
             continue
         new, kind = mu
         jobs.append((f, n, context_of(lines, n - 1), lines[n - 1].strip(), kind, new, orig))
