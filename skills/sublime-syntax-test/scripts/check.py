@@ -13,7 +13,8 @@ All checks before a commit in one call, in parallel, each with a time limit:
               sublime-syntax-dev skill next to this one, `git diff --check`, long comment lines
               (over 100 columns, URLs excepted)
 
-Prints a section per check, its findings only. Exit 0 when tests, mutations and audits are
+Prints a section per check, its findings only. A section longer than --dump-lines (default 30)
+is cut, its last line (the check's summary) is kept and the whole report is named. Exit 0 when tests, mutations and audits are
 clean, 1 on findings, 2 when a check did not finish. Scope changes and green new assertions
 are listed for review and do not fail.
 """
@@ -89,6 +90,7 @@ checks = [('full', lambda: tool('runtests.py', full)),
 if '--no-mutate' not in a:
     checks.insert(2, ('mutations', lambda: tool('mutate.py', pkg, '--diff', rev, '--jobs', opt('--jobs', '2'))))
 worst = 0
+report, cut = [], False
 with cf.ThreadPoolExecutor(3) as ex:  # the slow ones first, the quick ones as slots get free
     futures = [(n, ex.submit(f)) for n, f in checks]
     for name, fu in futures:
@@ -101,10 +103,21 @@ with cf.ThreadPoolExecutor(3) as ex:  # the slow ones first, the quick ones as s
         if name == 'full' and note:
             lines.insert(0, note.strip())
         print('== ' + name)
-        print('\n'.join(l[:240] for l in lines[:limit]) + ('\n... %d more lines' % (len(lines) - limit) if len(lines) > limit else ''))
+        report += ['== ' + name] + lines
+        shown = lines
+        if len(lines) > limit:
+            cut = True
+            shown = lines[:limit] + ['... %d more lines' % (len(lines) - limit - 1), lines[-1]]
+        print('\n'.join(l[:240] for l in shown))
         if rc is None or rc == 2 or rc < 0:
             worst = 2
         elif rc and name in ('full', 'mutations', 'audits'):
             worst = max(worst, 1)
+if cut:
+    log = stlib.auto_runner('check', pkg) + '.log'
+    os.makedirs(os.path.dirname(log), exist_ok=True)
+    with open(log, 'w') as f:
+        f.write('\n'.join(report) + '\n')
+    print('== full report: ' + log)
 print('== ' + ('clean' if not worst else 'findings, see above' if worst == 1 else 'a check did not finish, see above'))
 sys.exit(worst)

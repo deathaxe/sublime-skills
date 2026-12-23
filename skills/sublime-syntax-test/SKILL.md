@@ -206,7 +206,8 @@ usage); syntax tree and audit scripts live in the `sublime-syntax-dev`
 skill. Everyday loop: `mkfix.py` → `runtests.py` → `check.py`.
 
 - `check.py <package_dir> [--rev REV] [--jobs N] [--full RUNNER] [--no-mutate]` —
-  all checks before a commit in parallel, findings only.
+  all checks before a commit in parallel, findings only; cut sections keep their
+  summary line and the full report goes to a log file it names.
 
 - `mkrunner.py <runner_dir> <package_dir>... | --all <Packages dir>` — create
   or refresh a runner with the packages linked (fast: the package and what it
