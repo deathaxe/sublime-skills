@@ -44,7 +44,7 @@ sorted by the merged order.
 
 Comment lines directly above a context header move with the context.
 Pure reordering: the multiset of lines is checked before writing.
---check only reports files whose order differs.
+--check only reports files whose order differs and exits 1 then.
 """
 import os, re, sys
 
@@ -451,10 +451,12 @@ def process(fn, check):
         print('%s: %s' % (fn, 'order differs' if check else 'sorted'))
         if not check:
             open(fn, 'w', encoding='utf-8').write('\n'.join(new))
+        return True
+    return False
 
 if __name__ == '__main__':
     if len(sys.argv) < 2 or sys.argv[1] in ('-h', '--help'):
         print(__doc__.strip()); sys.exit(0)
     check = '--check' in sys.argv
-    for fn in [a for a in sys.argv[1:] if a != '--check']:
-        process(fn, check)
+    differs = [process(fn, check) for fn in sys.argv[1:] if fn != '--check']
+    sys.exit(1 if check and any(differs) else 0)
