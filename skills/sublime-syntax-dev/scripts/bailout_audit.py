@@ -51,8 +51,8 @@ def resolve(path, extends):
 def checkout(path):
     """{file: (text, files it extends)} of all syntaxes of the package and its siblings"""
     pkg = os.path.dirname(os.path.abspath(path))
-    above, _, rest = (pkg + os.sep).rpartition(os.sep + 'Packages' + os.sep)
-    top = above + os.sep + 'Packages' if rest else os.path.dirname(pkg)  # (it may lie in a subfolder)
+    above, sep, rest = (pkg + os.sep).rpartition(os.sep + 'Packages' + os.sep)
+    top = above + os.sep + 'Packages' if sep and rest else os.path.dirname(pkg)  # (it may lie in a subfolder)
     if top not in _checkouts:
         res = _checkouts[top] = {}
         for root, dirs, files in os.walk(top):
