@@ -188,9 +188,9 @@ References (read when needed):
   `else-pop` is `maybe-<x>-name`); suffixes `-meta`, `-end`. Function
   arguments `<function>-argument-list` + `inside-<function>-argument-list`.
   Name constructs after their grammar production (BNF: `with-list-element`,
-  `query-name`). Rename with a global map applied to headers and references
-  only (not regexes, URLs), check collisions and dangling references,
-  re-sort, expect an unchanged scope dump.
+  `query-name`). Rename with `ctxrename.py` (whole family, headers and references
+  only, checked and re-sorted), adapt the comments it lists, expect an unchanged
+  scope dump.
 - **Grammar comments**: every rule or context implementing a grammar
   construct carries its production and a verified link (page and anchor
   exist):
@@ -301,6 +301,9 @@ assertion and mutation scripts live in the `sublime-syntax-test` skill.
   ctx@section-end:NAME ...` — move context blocks (pure reordering, checked).
 - `sectionsort.py [--check] <syntax> <prefix>...` — sort contiguous runs of
   sections `###[ <prefix><X> ]###` alphabetically (pure reordering).
+- `ctxrename.py [--dry-run] <syntax> <old>=<new> ...` — rename contexts in all syntaxes
+  of the package connected by `extends` (swaps work); writes only if the parsed
+  syntaxes differ in nothing but the names, then sorts them.
 - `bailout_audit.py [--list oneshot|branch|maybe|unreachable] <syntax> ...` — one-shot,
   branch and `maybe-` contexts without a final bailout, and contexts nothing reaches
   (dead code).
