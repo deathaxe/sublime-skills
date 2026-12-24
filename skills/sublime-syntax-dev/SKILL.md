@@ -278,7 +278,11 @@ skipped like comments on the way to a name.
 A prepended rule wins ties at the same position, so every context pushed on the way to a
 name sets `meta_include_prototype: false` (and gets comments, own or included), else the
 placeholder is taken before the name context sees it. The setting of a merely *included*
-context is ignored.
+context is ignored. Only contexts a valid statement passes on the way to a name need it.
+
+Lookaheads for whole names (`(?={{identifier}}\s*=)`) use one variable for a name, never an
+inline `\w+`: hosts whose placeholders have an end override it to span them, so names built
+from text and placeholders (`v_{{ x }} = 1`) need no rule of their own.
 
 Tests: hidden hosts and one test file per derived syntax below `tests/`; compare a real
 name to a placeholder in every name position, and add a fixture with each new position.
