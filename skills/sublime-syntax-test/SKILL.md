@@ -196,8 +196,9 @@ before each commit. The single calls, for the steps between:
   dump; negatives appended to positives); a column-0 segment and token
   assertion share one `<-` line.
 - Segment-style meta assertions: one line per run of columns with a uniform
-  meta stack (statement/clause, expression, group function-call, ... scopes,
-  metas between nested statements, metas explicitly requested), negatives for
+  meta stack (statement/clause, expression, group, function-call, string,
+  interpolation, embedded, ... scopes, metas between nested statements, metas
+  explicitly requested), negatives for
   metas the neighbouring segments have; clause scopes are folded in:
   ```
   -- ^^ meta.statement.<type>.<lang> - meta.table
@@ -207,13 +208,18 @@ before each commit. The single calls, for the steps between:
   --            ^^^ meta.statement.<type>.<lang> meta.table.<lang> meta.group.<lang>
   --               ^ - meta.statement
   ```
+  `meta.string`, `meta.interpolation` and `meta.embedded` are structure metas, too:
+  a string is a segment of its own (`^^^ meta.statement.<type>.<lang>
+  meta.string.<lang>`, its neighbours `- meta.string`), its token lines carry only
+  `string.quoted.*`, `punctuation.*`, `constant.*`, ... Names and values
+  (`meta.*-name`, `meta.number`, `meta.alias`) stay in token lines.
   A boundary after a construct ending mid-line covers the rest of the line
   (`^^^^ - meta.clause.with`). Generate segments from a scope dump; make the
   generator idempotent (derived "between" metas must not count as explicitly
   requested on the next run) and keep token scopes combined into meta lines
   (split them off before rebuilding). `normtests.py --segments` rewrites every
   group and churns hand-maintained files; to add one meta to existing segments
-  use the targeted `segmeta.py`.
+  use the targeted `segmeta.py`, to take metas out of token lines its `--move`.
 - Negatives match by prefix: `- meta.function` fails on `meta.function.body`.
 - Verify assertion refactorings per fixture line: map failures against older
   syntax snapshots to their fixture line; the failing set must stay identical
@@ -267,10 +273,12 @@ skill. Everyday loop: `mkfix.py` → `runtests.py` → `check.py`.
   [--write]` — sort, group, dedupe and merge assertions (stdout unless
   `--write`); `--segments` writes statement
   assertions as uniform-meta segments and combines column-0 lines.
-- `segmeta.py <testfile> <dump.json> --metas <scope,...> [--space-after-comment]
+- `segmeta.py <testfile> <dump.json> --metas <scope,...> [--move] [--space-after-comment]
   [--write]` —
   insert metas into existing segment assertions (split at their boundaries,
-  negatives on the other segments); targeted and idempotent.
+  negatives on the other segments); targeted and idempotent. `--metas meta.string`
+  names a family (all kinds); `--move` takes the metas from the token assertions to
+  segments.
 - `metacover.py <testfile> <dump.json> --metas <scope,...>
   [--space-after-comment] [--fill [--write]]` — unasserted columns carrying
   the metas and stacked duplicates;

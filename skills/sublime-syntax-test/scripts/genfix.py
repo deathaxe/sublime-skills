@@ -15,9 +15,10 @@ TOK = argv[argv.index('--comment') + 1] if '--comment' in argv else '--'
 pos = [x for k, x in enumerate(argv) if not x.startswith('--') and (k == 0 or argv[k - 1] != '--comment')]
 d = json.load(open(pos[0])); first = int(pos[1]); n = int(pos[2])
 mysql = '--mysql' in argv or '--space-after-comment' in argv
-# structure metas (statements, clauses, functions, blocks, groups, calls, tables) go into
-# segment assertions, not into token assertions
-SEGRE = re.compile(r'^(?:meta\.statement|meta\.clause|meta\.function(?:\.|$)|meta\.function-call(?:\.|$)|meta\.block(?:\.|$)|meta\.group(?:\.|$)|meta\.table(?:\.|$))')
+# structure metas (statements, clauses, functions, blocks, groups, calls, tables, strings,
+# interpolations, embedded code) go into segment assertions, not into token assertions
+FAMILY = re.compile(r'^meta\.(?:string|interpolation|embedded)(?=\.|$)')
+SEGRE = re.compile(r'^(?:meta\.statement|meta\.clause|meta\.function(?:\.|$)|meta\.function-call(?:\.|$)|meta\.block(?:\.|$)|meta\.group(?:\.|$)|meta\.table(?:\.|$)|meta\.(?:string|interpolation|embedded)(?:\.|$))')
 SKIPRE = re.compile(r'^(?:source\.)')
 isseg = lambda t: bool(SEGRE.match(t))
 lead = TOK + ' ' if mysql else TOK
@@ -52,6 +53,9 @@ for k in range(first, first + n):
             if t in v: continue
             # negative selectors match by prefix: skip metas extended by this segment
             base = re.sub(r'\.[\w-]+$', '', t)  # drop the syntax suffix
+            if FAMILY.match(t):  # one negative for all kinds
+                base = FAMILY.match(t)[0]
+                if any(x == base or x.startswith(base + '.') for x in v): continue
             if any(x.startswith(base + '.') for x in v): continue
             if base.startswith('meta.statement') and not any(x.startswith('meta.statement') for x in v): continue
             if base.startswith('meta.statement') and base.count('.') < 2: continue
