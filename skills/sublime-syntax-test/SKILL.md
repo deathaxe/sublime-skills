@@ -105,7 +105,10 @@ before each commit. The single calls, for the steps between:
   a fixture, or the rule is redundant and goes; load errors do not count).
   Which of both: copy the package to another folder of the same name, remove the
   rule there and compare edge cases with `probe.py <package> <syntax> -e CODE
-  --diff <copy>`. Listed apart, no fixture needed: one-shot keyword pops (`pop: 1`
+  --diff <copy>`. Drop several uncaught lines one after the other, comparing after each:
+  an include may be redundant only as long as another one stays. If a line merely keeps
+  a wrong scope away, assert the token with a negative (`- meta.column-name`).
+  Listed apart, no fixture needed: one-shot keyword pops (`pop: 1`
   before a closing `else-pop`; only a repeated keyword catches them) and defensive
   bailouts (every entry of the context is a lookahead at the token ending it).
   Contexts are compared by name, so sorting, moving or renaming them selects
@@ -238,9 +241,10 @@ skill. Everyday loop: `mkfix.py` → `runtests.py` → `check.py`.
 - `mkrunner.py <runner_dir> <package_dir>... | --all <Packages dir>` — create
   or refresh a runner with the packages linked (fast: the package and what it
   embeds; full: `--all`); default folders `~/.cache/st-syntax-tests/fast|full`.
-- `runtests.py <runner_dir>` — run the tests, split over all cores, print status, load errors and
+- `runtests.py <runner_dir> [--max N]` — run the tests, split over all cores, print status, load errors and
   one line per failing assertion (`file:line:col [L<assertion line>]
-  <assertion> => <actual scopes>`).
+  <assertion> => <actual scopes>`), 30 at most: scripts evaluating the report pass a
+  large `--max`.
 - `mkfix.py <spec> [--into <test file> [--section <title>] [--before|--after
   <regex> [--nth N]|--end]]` — intent fixtures from a compact spec, inserted
   between fixtures with one empty line around them; without an anchor at the

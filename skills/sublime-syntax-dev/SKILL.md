@@ -56,7 +56,12 @@ References (read when needed):
    to commit fixes individually: one commit per fix with its syntax change,
    fixtures and regenerated assertions; rerun the assertion generators,
    coverage checks, the audits of step 4 and the full runner before each commit (a later fix adding
-   a meta to more constructs needs its segments too).
+   a meta to more constructs needs its segments too). Splitting a finished change: build a
+   copy of the package per commit (each adds the syntax hunks of one fix) and run the final
+   tests on all of them; a fixture belongs to the first copy passing it, those passing on the
+   old syntax into a commit of their own. Run each copy with its own fixtures, then commit
+   its files through the index (`git hash-object -w`, `git update-index --cacheinfo`): the
+   working tree stays as verified.
 
 ## YAML pitfalls
 
@@ -286,6 +291,9 @@ from text and placeholders (`v_{{ x }} = 1`) need no rule of their own.
 
 Tests: hidden hosts and one test file per derived syntax below `tests/`; compare a real
 name to a placeholder in every name position, and add a fixture with each new position.
+The expected scopes are those of the statement with a real name, dumped alone (an open
+statement leaks into the next one). Excluding the prototype excludes its comments, too: put
+a comment into each gap of the test statements and compare old and new scopes.
 
 ## Things that break other packages
 
