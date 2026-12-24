@@ -104,6 +104,8 @@ before each commit. The single calls, for the steps between:
 - Structure of new fixtures: `segfix.py <package> [--rev HEAD]` lists added code lines whose
   structure metas are not asserted, `--write` completes them; after the intent assertions were
   red, reviewed like all generated assertions.
+- Series of commits split from one verified tree: `histcheck.py <package> REV..REV` tests
+  each of them on its own; only the last one equals the verified tree.
 - Mutation check: `mutate.py <package>` mutates each syntax line changed
   since HEAD (`--lines`, `--context`, a regex select others) in a copy:
   patterns never match, scopes become a dummy, chain entries
@@ -264,6 +266,7 @@ skill. Everyday loop: `mkfix.py` → `runtests.py` → `check.py`.
   equivalent to those of a revision or copy; lists differing ones with the variables at fault.
 - `segfix.py <package_dir> [--rev REV] [--tests GLOB] [--write] [--show N]` — new fixtures
   without assertions of their structure metas; `--write` adds the segments.
+- `histcheck.py <package_dir> <REV>..<REV>` — tests of every commit of a range.
 - `mutate.py <package_dir> [--diff REV | --lines A-B | --context RE | <regex>]
   [--sub TEXT] [--delete] [--with DIR]... [--jobs N] [--resume LOG] [--verbose]` —
   mutation check (runs only tests that see the file, stops at the first failure),
