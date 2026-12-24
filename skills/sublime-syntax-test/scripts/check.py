@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """check.py <package_dir> [--rev REV] [--jobs N] [--full RUNNER] [--dump-lines N] [--no-mutate]
 
-All checks before a commit in one call, in parallel, each with a time limit:
+All checks before a commit in one call, in parallel (one busy process per core), each with a
+time limit:
 
   full        every test of the full runner (default ~/.cache/st-syntax-tests/full, made with
               `mkrunner.py --all`; missing: the package alone is tested and that is said)
   dump diff   dumpdiff.py: scope changes of existing fixtures since REV (default HEAD); each
               must be intended, refactorings show none
-  mutations   mutate.py --diff REV with --jobs runners (default 2)
+  mutations   mutate.py --diff REV (--jobs: runners, default one per core)
   red check   redcheck.py: added code lines without an assertion failing at REV
   stress      stress.py: scope changes on broken statements since REV (recovery, split words)
   audits      tree_sort --check, tree_audit, prepend_audit, bnf_audit and bailout_audit of the
@@ -26,7 +27,7 @@ import stlib
 stlib.usage(__doc__)
 
 a = sys.argv[1:]
-opt = lambda k, d: a[a.index(k) + 1] if k in a else d
+opt = lambda k, d=None: a[a.index(k) + 1] if k in a else d
 VALUED = ('--rev', '--jobs', '--full', '--dump-lines')
 pkg = os.path.abspath([x for i, x in enumerate(a) if not x.startswith('--') and not (i and a[i - 1] in VALUED)][0])
 rev, limit = opt('--rev', 'HEAD'), int(opt('--dump-lines', 30))
@@ -45,6 +46,11 @@ def script(path, *args, seconds=600):
         return p.communicate()[0] + 'stopped after %ds' % seconds, None
 
 
+def audit(name, *args):
+    with stlib.slot():
+        return script(os.path.join(DEV, name), *args)
+
+
 def base_first(files):
     depth = {}
     ext = {f: re.search(r'^extends:\s*(?:.*/)?([^/\n]+)$', open(os.path.join(pkg, f)).read(), re.M) for f in files}
@@ -59,18 +65,19 @@ def audits():
     if not syn:
         return 'no syntaxes', 0
     if os.path.isdir(DEV):
-        s, rc = script(os.path.join(DEV, 'tree_sort.py'), '--check', *syn)
+        kinds = ('dup', 'undefined', 'mismatch', 'undocumented', 'style', 'nolink')
+        calls = [('tree_sort.py', '--check'), ('tree_audit.py',), ('prepend_audit.py',), ('bailout_audit.py',)]
+        calls += [('bnf_audit.py', '--list', k) for k in kinds]
+        with cf.ThreadPoolExecutor(len(calls)) as ex:
+            (order, rc), *res = ex.map(lambda c: audit(c[0], *syn, *c[1:]), calls)
         if rc:
-            out.append('tree_sort: ' + s.strip())
-        s, rc = script(os.path.join(DEV, 'tree_audit.py'), *syn)
-        out += ['tree_audit: ' + l for l in s.split('\n') if l.strip() and not re.search(r': 0\b|=====', l)]
-        s, rc = script(os.path.join(DEV, 'prepend_audit.py'), *syn)
-        out += ['prepend_audit: ' + l for l in s.split('\n') if l.strip()]
-        for kind in ('dup', 'undefined', 'mismatch', 'undocumented', 'style', 'nolink'):
-            s, rc = script(os.path.join(DEV, 'bnf_audit.py'), *syn, '--list', kind)
-            out += ['bnf_audit %s: %s' % (kind, l) for l in s.split('\n')[6:] if l.strip()]
-        s, rc = script(os.path.join(DEV, 'bailout_audit.py'), *syn)
-        out += ['bailout_audit: ' + l for l in s.split('\n') if l.strip()]
+            out.append('tree_sort: ' + order.strip())
+        tree, prepend, bailout, *bnf = [s.split('\n') for s, _ in res]
+        out += ['tree_audit: ' + l for l in tree if l.strip() and not re.search(r': 0\b|=====', l)]
+        out += ['prepend_audit: ' + l for l in prepend if l.strip()]
+        for kind, lines in zip(kinds, bnf):
+            out += ['bnf_audit %s: %s' % (kind, l) for l in lines[6:] if l.strip()]
+        out += ['bailout_audit: ' + l for l in bailout if l.strip()]
     else:
         out.append('sublime-syntax-dev skill not found: audits skipped')
     out += ['git: ' + l for l in stlib.git(pkg, 'diff', '--check', rev, check=False).split('\n')
@@ -101,7 +108,7 @@ checks = [('full', lambda: tool('runtests.py', full)),
           ('stress', lambda: tool('stress.py', pkg, '--rev', rev)),
           ('audits', audits)]
 if '--no-mutate' not in a:
-    checks.insert(2, ('mutations', lambda: tool('mutate.py', pkg, '--diff', rev, '--jobs', opt('--jobs', '2'))))
+    checks.insert(2, ('mutations', lambda: tool('mutate.py', pkg, '--diff', rev, *(['--jobs', opt('--jobs')] if '--jobs' in a else []))))
 SYNTAXES = ('--', '*.sublime-syntax')
 if not (stlib.git(pkg, 'diff', '--name-only', rev, *SYNTAXES).strip()
         or stlib.git(pkg, 'ls-files', '--others', '--exclude-standard', *SYNTAXES).strip()):
@@ -109,7 +116,7 @@ if not (stlib.git(pkg, 'diff', '--name-only', rev, *SYNTAXES).strip()
     checks = [c for c in checks if c[0] in ('full', 'audits')]
 worst = 0
 report, cut = [], False
-with cf.ThreadPoolExecutor(3) as ex:  # the slow ones first, the quick ones as slots get free
+with cf.ThreadPoolExecutor(len(checks)) as ex:  # their runs share the slots of the machine
     futures = [(n, ex.submit(f)) for n, f in checks]
     for name, fu in futures:
         out, rc = fu.result()
