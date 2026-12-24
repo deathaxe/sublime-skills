@@ -599,32 +599,102 @@ def added_lines(pkg, rev, path):
 
 
 def context_bodies(text):
-    """{context: [(line number, stripped line)]} of a syntax file, without comments and headers"""
-    res, name, inside = {}, None, False
+    """{context: [(line numbers, stripped line)]} of a syntax file, without comments and headers;
+    a block scalar (a pattern over several lines) is one entry, whatever its line breaks"""
+    res, name, inside, block = {}, None, False, None
     for i, l in enumerate(text.split('\n'), 1):
         if re.match(r'\w', l):
             inside, name = l.startswith('contexts:'), None
         m = re.match(r'  ([\w-]+):', l) if inside else None
         if m:
-            name = m[1]; res[name] = []
-        elif name and l.strip() and not l.lstrip().startswith('#'):
-            res[name].append((i, l.strip()))
+            name, block = m[1], None
+            res[name] = []
+        elif name and l.strip():
+            depth = len(l) - len(l.lstrip())
+            if block is not None and depth > block:
+                lines, t = res[name].pop()
+                res[name].append((lines + (i,), t + re.sub(r'\s+', '', l)))
+            elif not l.lstrip().startswith('#'):
+                block = depth if re.search(r':\s+[|>][+-]?\s*(?:#.*)?$', l) else None
+                res[name].append(((i,), l.strip()))
     return res
+
+
+def _variables(text):
+    """({name: value}, {name: [line numbers]}) of the variables of a syntax text"""
+    import yaml
+    try:
+        values = (yaml.load(text, Loader=getattr(yaml, 'CBaseLoader', yaml.BaseLoader)) or {}).get('variables') or {}
+    except yaml.YAMLError:
+        return {}, {}
+    lines, name, inside = {}, None, False
+    for i, l in enumerate(text.split('\n'), 1):
+        if re.match(r'\w', l):
+            inside, name = l.startswith('variables:'), None
+        m = re.match(r'  ([\w-]+):', l) if inside else None
+        name = m[1] if m else name if l.startswith('    ') else None
+        if name:
+            lines.setdefault(name, []).append(i)
+    return {k: v for k, v in values.items() if isinstance(v, str)}, lines
+
+
+def changed_variables(old, new, limit=20):
+    """(lines, words) of the variables both syntax texts have, by meaning (needs the
+    sublime-syntax-dev skill next to this one): the line numbers of those which differ in their
+    notation at most or only in the words of a list; the words added to lists, up to `limit`
+    each: [(line number, start, end)]"""
+    dev = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'sublime-syntax-dev', 'scripts')
+    if not os.path.isdir(dev):
+        return set(), []
+    if dev not in sys.path:
+        sys.path.append(dev)
+    import rxlib
+
+    def words(v):
+        """(flags of the group, {normalized: word}) of a list of alternatives"""
+        g = rxlib.whole_group(rxlib.without_comments(v))
+        if not g or not re.match(r'\(\?[ix]*:$', g[0]):
+            raise rxlib.PatternError('no list')
+        return 'i' in g[0], {repr(rxlib.tree(g[0] + w + ')')): w.strip() for w in rxlib.alternatives(g[1])}
+
+    def find(name, w):
+        for i in lines[name]:
+            m = re.search(r'(?<=[|: (])' + re.escape(w) + r'(?=\s*(?:\||\)|$))', text[i - 1])
+            if m:
+                return i, m.start(), m.end()
+        raise rxlib.PatternError('a word over several lines')
+
+    (was, _), (now, lines), text = _variables(old), _variables(new), new.split('\n')
+    done, added = set(), []
+    for name in now.keys() & was.keys():
+        try:
+            if not rxlib.same(was[name], now[name]):
+                (f, a), (g, b) = words(was[name]), words(now[name])
+                found = [find(name, w) for k, w in b.items() if k not in a]
+                if f != g or len(found) > limit:
+                    continue
+                added += found
+        except rxlib.PatternError:
+            continue
+        done.update(lines[name])
+    return done, sorted(added)
 
 
 def changed_syntax_lines(pkg, rev, path):
     """added_lines() of a syntax file by content: contexts are compared by name, so sorting,
     moving or renaming one (the old one is gone, most lines are the same) changes nothing in
-    it; the order of the rules within a context counts."""
+    it; the order of the rules within a context counts. Variables are compared by meaning; the
+    words added to a list are not in the result, but in that of changed_variables()."""
     import difflib
     added = added_lines(pkg, rev, path)
     old = subprocess.run(['git', '-C', pkg, 'show', '%s:%s%s' % (rev, git_prefix(pkg), path)],
                          capture_output=True, text=True, encoding='utf-8')
     if old.returncode or not added:
         return added
-    was, now = context_bodies(old.stdout), context_bodies(open(os.path.join(pkg, path), encoding='utf-8').read())
+    text = open(os.path.join(pkg, path), encoding='utf-8').read()
+    was, now = context_bodies(old.stdout), context_bodies(text)
     gone = {n: [t for _, t in b] for n, b in was.items() if n not in now}
-    res = added - {i for b in now.values() for i, _ in b}
+    res = added - {i for b in now.values() for n, _ in b for i in n} - changed_variables(old.stdout, text)[0]
     for name, body in now.items():
         lines = [t for _, t in body]
         if name in was:
@@ -636,7 +706,7 @@ def changed_syntax_lines(pkg, rev, path):
         if ref != lines:
             for tag, _, _, a, b in difflib.SequenceMatcher(None, ref, lines, autojunk=False).get_opcodes():
                 if tag != 'equal':
-                    res.update(i for i, _ in body[a:b])
+                    res.update(i for n, _ in body[a:b] for i in n)
     return res
 
 

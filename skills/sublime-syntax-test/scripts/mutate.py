@@ -12,7 +12,9 @@ Selection (syntax files matching --files, default *.sublime-syntax):
   --diff [REV]       lines added or changed since REV (default HEAD); the default when no
                      other selection is given: check exactly what you changed. Contexts are
                      compared by name: lines only sorted, moved or in a renamed one are not
-                     changed (--all-moved: mutate them, too)
+                     changed (--all-moved: mutate them, too); variables by meaning: another
+                     notation is no change, and of a list each added word is mutated on its own
+                     (more than 20: its lines)
   --lines 20-49      line ranges;  --context REGEX  all lines of contexts whose name matches
   <line regex>       lines matching it (combine with --sub TEXT: regex replacement)
 
@@ -20,6 +22,7 @@ Mutation per line (--delete: always delete the line):
   match/escape/variable value -> never-matching '(?!x)x'   scope/meta_scope/captures -> dummy
   meta_include_prototype: false -> true                    set: X -> pop: 1 (keep the pop)
   chain entry `- ctx` -> `- immediately-pop` (or deleted)  everything else -> deleted
+  line of a pattern over several lines -> its brackets around never-matching ones, or deleted
 Comments, section lines and context headers are skipped.
 
 Runners: --jobs copies (default: one per core) in ~/.cache/st-syntax-tests/auto/mut-<package>-<k>,
@@ -79,6 +82,8 @@ has_ipop = any('immediately-pop:' in open(os.path.join(pkg, f)).read() for f in 
 
 
 def context_of(lines, i):
+    if next((l for l in reversed(lines[:i]) if re.match(r'\w', l)), '').startswith('variables:'):
+        return 'variables'
     return next((lines[k].strip().rstrip(':') for k in range(i, -1, -1) if HEADER.match(lines[k])), '?')
 
 
@@ -103,6 +108,36 @@ def selected(f, lines):
 
 # Sublime's engine matches a bare `(?!)` at the end of each line
 NEVER = '(?!x)x'
+
+def hollow(l, first):
+    """a line of a pattern over several lines with nothing but its unbalanced brackets, so the
+    pattern stays valid; None: delete it"""
+    s, opened, closed = l.strip(), [], 0
+    flags = re.match(r'(?:\(\?[imsx]+\))?', s)[0]
+    for m in re.finditer(r'\\.|\[\^?\]?(?:\\.|\[:\w+:\]|[^\]\\])*\]|\((?:\?(?:[imsx-]*:|<?[=!]|>))?|\)', s[len(flags):]):
+        if m[0][0] == '(':
+            opened.append(m[0])
+        elif m[0] == ')':
+            closed, opened = closed + (not opened), opened[:-1]
+    if not (opened or closed or flags or first):
+        return None
+    parts = [NEVER + ' )'] * closed + opened + [NEVER] * (not closed or bool(opened))
+    return l[:len(l) - len(l.lstrip())] + flags + '| ' * s.startswith('|') + ' '.join(parts)
+
+
+def block_lines(lines):
+    """{line number: is it the first one} of the patterns over several lines"""
+    out, depth, first = {}, None, False
+    for i, l in enumerate(lines, 1):
+        ind = len(l) - len(l.lstrip())
+        if depth is not None and (ind > depth or not l.strip()):
+            if l.strip() and not l.lstrip().startswith('#'):
+                out[i], first = first, False
+        else:
+            m = re.match(r'\s*(?:- )?[\w-]+:\s*[|>][+-]?\s*(?:#.*)?$', l)
+            depth, first = (ind, True) if m else (None, False)
+    return out
+
 
 def mutation(l, in_vars):
     """(mutated line or None to delete, kind) or None to skip."""
@@ -144,8 +179,17 @@ for f in files:
     orig = open(os.path.join(pkg, f)).read()
     lines = orig.split('\n')
     vstart = next((i for i, l in enumerate(lines) if l.startswith('variables:')), len(lines))
+    block = block_lines(lines) if not (legacy or '--delete' in a or rx and sub is not None) else {}
+    if rev and not legacy and not {'--all-moved', '--delete', '--lines', '--context'} & set(a) and not rx:
+        old = stlib.git(pkg, 'show', '%s:./%s' % (rev, f), check=False)
+        for n, x, y in stlib.changed_variables(old, orig)[1]:
+            l = lines[n - 1]
+            jobs.append((f, n, 'variables', l[x:y], 'without the word', l[:x] + NEVER + l[y:], orig))
     for n in selected(f, lines):
-        mu = mutation(lines[n - 1], n - 1 > vstart)
+        if n in block:
+            mu = hollow(lines[n - 1], block[n]), 'without the line'
+        else:
+            mu = mutation(lines[n - 1], n - 1 > vstart)
         if mu is None or (mu[0] or '').replace("'", '') == lines[n - 1].replace("'", ''):  # no-op
             continue
         new, kind = mu

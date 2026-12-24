@@ -121,7 +121,8 @@ before each commit. The single calls, for the steps between:
   before a closing `else-pop`; only a repeated keyword catches them) and defensive
   bailouts (every entry of the context is a lookahead at the token ending it).
   Contexts are compared by name, so sorting, moving or renaming them selects
-  nothing.
+  nothing; variables by meaning, so another notation selects nothing and every word added to a
+  list is checked on its own.
 - Broken code: `stress.py <package>` breaks the statements of the test files (token
   dropped, swapped, cut off, a stray one) and compares old and new scopes. Every
   change recovers at least as well as before; words split by the new syntax only are
