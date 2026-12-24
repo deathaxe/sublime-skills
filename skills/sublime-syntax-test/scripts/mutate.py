@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""mutate.py <package_dir> [<line regex>] [--diff [REV]] [--lines A-B[,C-D]] [--context REGEX]
+r"""mutate.py <package_dir> [<line regex>] [--diff [REV]] [--lines A-B[,C-D]] [--context REGEX]
                  [--files GLOB] [--sub TEXT] [--delete] [--with DIR]... [--jobs N] [--timeout S] [--verbose]
                  [--no-auto-with] [--all-tests] [--all-moved] [--resume LOG]
 
@@ -32,8 +32,11 @@ every test) and stops at the first failing assertion. --resume LOG keeps the res
 finished mutations and skips them in the next run (for long checks; discarded as soon as a
 syntax or test changes). Output: UNCAUGHT lines, a summary (progress on stderr when more than
 500 are selected); one-shot keyword pops (`pop: 1` before a closing else-pop) are listed
-apart: only a repeated keyword catches them. --verbose prints every mutation. Exit 1 if
-anything is uncaught.
+apart: only a repeated keyword catches them. So are defensive bailouts (`else-pop`,
+`(?=\S)` + `fail`) of contexts entered only by a lookahead at a token they consume
+(guaranteed() of bailout_audit.py, sublime-syntax-dev): no code reaches them, they serve
+syntaxes injecting rules. Bailouts of any other context are UNCAUGHT: add a fixture with the
+incomplete construct. --verbose prints every mutation. Exit 1 if anything is uncaught.
 
 Legacy form: mutate.py <runner_dir> <package_dir> <line regex> [--sub TEXT] [--files GLOB]
 """
@@ -214,6 +217,31 @@ def one_shot(job):
     return bool(body) and body[-1] == '- include: else-pop'
 
 
+def defensive(job):
+    """The final bailout of a context whose entries guarantee a token it consumes."""
+    f, n, ctx, text, kind, new, orig = job
+    L = orig.split('\n')
+    # the rule the line belongs to: `fail:`, `pop:` follow their match
+    head = next((L[k].strip() for k in range(n - 1, -1, -1) if L[k].strip().startswith('- ')), '')
+    if head != r'- match: (?=\S)' and not re.match(r'- include: (?:else-pop|[\w-]+-else-fail)$', head):
+        return False
+    dev = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'sublime-syntax-dev', 'scripts')
+    if not os.path.isdir(dev):
+        return False
+    if dev not in sys.path:
+        sys.path.append(dev)
+    with lock:
+        try:
+            import bailout_audit
+        except ImportError:  # no PyYAML
+            return False
+        # dialects enter base contexts, too: every syntax having the context must agree
+        having = [bailout_audit.model(os.path.join(pkg, x)) for x in sorted(stlib.affected_syntaxes(pkg, f))
+                  if os.path.exists(os.path.join(pkg, x))]
+        having = [(c, v) for c, v in having if ctx in c and bailout_audit.entries(c, ctx)]
+        return bool(having) and all(bailout_audit.guaranteed(c, v, ctx) for c, v in having)
+
+
 # --resume: results of finished mutations, valid while syntaxes and tests stay the same
 log, known = opt('--resume'), {}
 if log:
@@ -264,8 +292,8 @@ def check(job):
         open(path, 'w').write(orig)
         with lock:
             free.append(r)
-    if flag == 'UNCAUGHT' and one_shot(job):
-        flag = 'ONESHOT'
+    if flag == 'UNCAUGHT':
+        flag = 'ONESHOT' if one_shot(job) else 'DEFENSIVE' if defensive(job) else flag
     with lock:
         done[0] += 1; done[1] += 1
         if log and flag != 'TIMEOUT':
@@ -285,11 +313,12 @@ with cf.ThreadPoolExecutor(njobs) as ex:
         if '--verbose' in a or flag == 'UNCAUGHT':
             print('%-8s %s:%d [%s] %s  (%s)' % (flag or 'caught', f, n, ctx, text[:60], kind), flush=True)
 cnt = lambda *fl: sum(1 for _, x in results if x in fl)
-for flag, note in (('ONESHOT', 'one-shot keyword pops, uncaught (acceptable)'), ('LOADERR', 'load errors (not counted)'),
+for flag, note in (('ONESHOT', 'one-shot keyword pops, uncaught (acceptable)'), ('DEFENSIVE', 'defensive bailouts, uncaught (acceptable: the entry guarantees the token)'),
+                   ('LOADERR', 'load errors (not counted)'),
                    ('TIMEOUT', 'timeouts or crashes (not counted; an endless loop?)')):
     hits = ['%s:%d' % (j[0], j[1]) for j, x in results if x == flag]
     if hits and '--verbose' not in a:
         print('%s: %s' % (note, ', '.join(hits)))
-print('mutations %d: caught %d, uncaught %d, one-shot %d, load errors %d, timeouts %d' % (
-    len(results), cnt(''), cnt('UNCAUGHT'), cnt('ONESHOT'), cnt('LOADERR'), cnt('TIMEOUT')))
+print('mutations %d: caught %d, uncaught %d, one-shot %d, defensive %d, load errors %d, timeouts %d' % (
+    len(results), cnt(''), cnt('UNCAUGHT'), cnt('ONESHOT'), cnt('DEFENSIVE'), cnt('LOADERR'), cnt('TIMEOUT')))
 sys.exit(1 if cnt('UNCAUGHT') else 0)

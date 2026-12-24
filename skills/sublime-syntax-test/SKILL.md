@@ -22,7 +22,8 @@ derived syntaxes) runs red, green, clean up:
    other tests.
 3. **Clean up**: refactor while green; the full scope dump stays identical.
 
-- No syntax change without a failing test; a rule no test needs is removed.
+- No syntax change without a failing test; a rule no test needs is removed (except
+  final bailouts `mutate.py` lists as defensive).
   A side effect on sibling syntaxes (a shared rule matching more) first gets
   a test pinning the intended behaviour.
 - Refactorings (moves, renames, deduplication, reordering) are green to
@@ -97,8 +98,9 @@ each commit. The single calls, for the steps between:
   a fixture, or the rule is redundant and goes; load errors do not count).
   Which of both: copy the package to another folder of the same name, remove the
   rule there and compare edge cases with `probe.py <package> <syntax> -e CODE
-  --diff <copy>`. One-shot keyword pops (`pop: 1` before a closing `else-pop`) are
-  listed apart: only a repeated keyword catches them, no fixture needed.
+  --diff <copy>`. Listed apart, no fixture needed: one-shot keyword pops (`pop: 1`
+  before a closing `else-pop`; only a repeated keyword catches them) and defensive
+  bailouts (every entry of the context is a lookahead at the token ending it).
   Contexts are compared by name, so sorting, moving or renaming them selects
   nothing.
 - Whole syntaxes take long (thousands of mutations): run `mutate.py --lines
