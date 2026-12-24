@@ -16,9 +16,9 @@ pos = [x for k, x in enumerate(argv) if not x.startswith('--') and (k == 0 or ar
 d = json.load(open(pos[0])); first = int(pos[1]); n = int(pos[2])
 mysql = '--mysql' in argv or '--space-after-comment' in argv
 # structure metas (statements, clauses, functions, blocks, groups, calls, tables, strings,
-# interpolations, embedded code) go into segment assertions, not into token assertions
-FAMILY = re.compile(r'^meta\.(?:string|interpolation|embedded)(?=\.|$)')
-SEGRE = re.compile(r'^(?:meta\.statement|meta\.clause|meta\.function(?:\.|$)|meta\.function-call(?:\.|$)|meta\.block(?:\.|$)|meta\.group(?:\.|$)|meta\.table(?:\.|$)|meta\.(?:string|interpolation|embedded)(?:\.|$))')
+# interpolations, embedded code, tags) go into segment assertions, not into token assertions
+FAMILY = re.compile(r'^meta\.(?:string|interpolation|embedded|tag)(?=\.|$)')
+SEGRE = re.compile(r'^(?:meta\.statement|meta\.clause|meta\.function(?:\.|$)|meta\.function-call(?:\.|$)|meta\.block(?:\.|$)|meta\.group(?:\.|$)|meta\.table(?:\.|$)|meta\.(?:string|interpolation|embedded|tag)(?:\.|$))')
 SKIPRE = re.compile(r'^(?:source\.)')
 isseg = lambda t: bool(SEGRE.match(t))
 lead = TOK + ' ' if mysql else TOK

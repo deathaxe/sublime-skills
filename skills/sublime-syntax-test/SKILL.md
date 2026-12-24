@@ -197,7 +197,7 @@ before each commit. The single calls, for the steps between:
   assertion share one `<-` line.
 - Segment-style meta assertions: one line per run of columns with a uniform
   meta stack (statement/clause, expression, group, function-call, string,
-  interpolation, embedded, ... scopes, metas between nested statements, metas
+  interpolation, embedded, tag, ... scopes, metas between nested statements, metas
   explicitly requested), negatives for
   metas the neighbouring segments have; clause scopes are folded in:
   ```
@@ -208,7 +208,7 @@ before each commit. The single calls, for the steps between:
   --            ^^^ meta.statement.<type>.<lang> meta.table.<lang> meta.group.<lang>
   --               ^ - meta.statement
   ```
-  `meta.string`, `meta.interpolation` and `meta.embedded` are structure metas, too:
+  `meta.string`, `meta.interpolation`, `meta.embedded` and `meta.tag` are structure metas, too:
   a string is a segment of its own (`^^^ meta.statement.<type>.<lang>
   meta.string.<lang>`, its neighbours `- meta.string`), its token lines carry only
   `string.quoted.*`, `punctuation.*`, `constant.*`, ... Names and values
