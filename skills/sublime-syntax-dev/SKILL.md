@@ -344,6 +344,8 @@ assertion and mutation scripts live in the `sublime-syntax-test` skill.
 - `prepend_audit.py <syntax> ...` — `meta_prepend` contexts that begin with a
   catch-all and therefore shadow the base context (includes are resolved
   through the `extends` chain).
+- `rxlib.py` — import API for patterns: `alternatives()`, `groups()`, `expand()` (variables),
+  `tree()` (normalized, equal for equivalent notations), `same()`.
 - `bnf_audit.py <base syntax> <dialect>... [--list dup|undefined|mismatch|undocumented|style|nolink]`
   — grammar comments: repeated, undefined or misnamed productions, contexts without
   one, missing links (base first; without `--list` counts only). A statement context

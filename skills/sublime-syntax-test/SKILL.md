@@ -97,6 +97,10 @@ before each commit. The single calls, for the steps between:
   every change is intended, refactorings show none. `--current` dumps the
   working-tree test files instead (the new behaviour at a glance). Test files
   of added or renamed syntaxes are listed as skipped.
+- Pattern diff: `patdiff.py <package> [--rev HEAD]` compares all patterns with their variables
+  expanded, also in the syntaxes of other packages extending these. "equivalent" proves a
+  refactoring of variables or notation within seconds, for patterns no fixture reaches, too. "No
+  changes" of the dump diff with differences here means: no fixture covers the change.
 - Mutation check: `mutate.py <package>` mutates each syntax line changed
   since HEAD (`--lines`, `--context`, a regex select others) in a copy:
   patterns never match, scopes become a dummy, chain entries
@@ -253,6 +257,8 @@ skill. Everyday loop: `mkfix.py` → `runtests.py` → `check.py`.
   current tests against the syntaxes as of REV.
 - `dumpdiff.py <package_dir> [--rev REV] [--current]` — scope dump diff of the
   test files, old vs new syntaxes, grouped by kind of change.
+- `patdiff.py <package_dir> [--rev REV | --old DIR] [--max N]` — are all patterns
+  equivalent to those of a revision or copy; lists differing ones with the variables at fault.
 - `mutate.py <package_dir> [--diff REV | --lines A-B | --context RE | <regex>]
   [--sub TEXT] [--delete] [--with DIR]... [--jobs N] [--resume LOG] [--verbose]` —
   mutation check (runs only tests that see the file, stops at the first failure),
