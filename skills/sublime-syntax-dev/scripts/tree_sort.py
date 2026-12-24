@@ -6,7 +6,7 @@ the first section) as a tree, depth first.
 
 The syntax tree is the merged tree of the whole syntax family: the root base
 syntax of the file (`extends:` chain, resolved as `Packages/<pkg>/<file>` next
-to the file's package) and every syntax of the root's package folder extending
+to the file's package, or a bare name next to the file) and every syntax of the root's package folder extending
 it, directly or transitively; every member is sorted by the same tree, the
 base too. A dialect context of a base context's name (`meta_prepend`,
 `meta_append` or override) adds its references to the base context. Sections
@@ -159,8 +159,9 @@ class Syntax:
 def resolve(fn, extends):
     # Packages/<pkg>/<path>: look next to the package folder of fn
     m = re.match(r'^Packages/([^/]+)/(.+)$', extends)
-    if not m:
-        return None
+    if not m:  # a bare name: only a file directly next to fn
+        near = os.path.join(os.path.dirname(os.path.abspath(fn)), extends)
+        return near if '/' not in extends and os.path.exists(near) else None
     pkgdir = os.path.dirname(os.path.abspath(fn))
     # walk up until a folder named like the package is found
     d = pkgdir

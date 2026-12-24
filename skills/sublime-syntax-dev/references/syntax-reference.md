@@ -53,7 +53,9 @@
 ## Inheritance
 
 - `extends` takes single or list of parent syntaxes; several parents must
-  share a base; whole chain shares one `version`.
+  share a base; whole chain shares one `version`. A parent is
+  `Packages/<package>/<file>`, or a bare file name if it lies directly next to
+  the current file.
 - `extends` inherits `variables:` and `contexts:`, only.
 - Same-named variables override and are seen by parent contexts.
 - Same-named contexts replace the parent's unless marked

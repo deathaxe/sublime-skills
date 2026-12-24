@@ -405,7 +405,9 @@ def affected_syntaxes(pkg, name):
     while todo:
         n = todo.pop()
         for f, t in texts.items():
-            if f not in seen and ('/' + n in t or scope.get(n) and re.search(
+            # (`extends` takes the bare name of a file in the same folder, too)
+            if f not in seen and ('/' + n in t or re.search(
+                    r'^(?:extends:|\s+-)\s*["\']?' + re.escape(n), t, re.M) or scope.get(n) and re.search(
                     r'\bscope:' + re.escape(scope[n]) + r'(?![\w.+-])', t)):
                 seen.add(f); todo.append(f)
     return seen

@@ -46,7 +46,7 @@ def script(path, *args, seconds=600):
 
 def base_first(files):
     depth = {}
-    ext = {f: re.search(r'^extends:.*/([^/\n]+)$', open(os.path.join(pkg, f)).read(), re.M) for f in files}
+    ext = {f: re.search(r'^extends:\s*(?:.*/)?([^/\n]+)$', open(os.path.join(pkg, f)).read(), re.M) for f in files}
     def d(f):
         return 1 + d(ext[f][1].strip()) if ext.get(f) and ext[f][1].strip() in ext else 0
     return sorted(files, key=lambda f: (d(f), f))
