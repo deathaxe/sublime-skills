@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""runtests.py <runner_dir> [--max N] [--timeout S] [--raw]
+"""runtests.py <runner_dir> [--max N] [--timeout S] [--jobs N] [--raw]
 
-Run ./syntax_tests and print a compact report instead of the raw output: one status line
+Run ./syntax_tests, the tests split over a process per core (--jobs), and print a compact report instead of the raw output: one status line
 (exit code, test files run, failing assertions, load errors), then one line per failing
 assertion: `file:line:col [L<assertion line>] <assertion> => <actual scopes>` (base scope
 dropped), at most --max (default 30) lines plus a per-line count of the rest. A load error
@@ -14,7 +14,7 @@ stlib.usage(__doc__)
 
 a = sys.argv[1:]
 opt = lambda k, d: a[a.index(k) + 1] if k in a else d
-runner = [x for i, x in enumerate(a) if not x.startswith('--') and a[i - 1] not in ('--max', '--timeout')][0]
-res = stlib.run(runner, int(opt('--timeout', stlib.TIMEOUT)))
+runner = [x for i, x in enumerate(a) if not x.startswith('--') and a[i - 1] not in ('--max', '--timeout', '--jobs')][0]
+res = stlib.run_tests(runner, int(opt('--timeout', stlib.TIMEOUT)), int(opt('--jobs', stlib.JOBS)))
 print(res.out if '--raw' in a else stlib.summarize(res, int(opt('--max', 30))))
 sys.exit(0 if res.ok else 1)

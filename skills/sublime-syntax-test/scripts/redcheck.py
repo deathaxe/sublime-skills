@@ -11,7 +11,7 @@ any failing assertion; --verbose lists the passing assertion lines (positive ass
 unchanged generic tokens pass legitimately). --with links further packages the syntaxes need (embedded syntaxes).
 Exit 0 when every added code line has a failing assertion.
 """
-import os, re, sys
+import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import stlib
 stlib.usage(__doc__)
@@ -34,7 +34,7 @@ for t in tests:  # current tests over the old syntaxes
     os.makedirs(os.path.dirname(os.path.join(old, t)) or old, exist_ok=True)
     open(os.path.join(old, t), 'w').write(open(os.path.join(pkg, t)).read())
 stlib.make_runner(runner, link=withs + [old])
-res = stlib.run(runner)
+res = stlib.run_tests(runner)
 if res.timed_out:
     print('TIMEOUT: no red check'); sys.exit(2)
 if res.load_errors:

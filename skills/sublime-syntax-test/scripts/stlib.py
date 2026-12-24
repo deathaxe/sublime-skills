@@ -15,10 +15,10 @@ mutants) use plain Windows paths.
 Parallel runs: the binary runs its tests on one core. Every run of it (and every audit of
 check.py) holds a slot(): there is one per core, shared by all scripts and sessions of the
 machine (env ST_SYNTAX_TESTS_JOBS: another number). So scripts start all work they have at
-once, without overloading the machine or leaving cores idle. A Dumper makes several scope
-dumps at once.
+once, without overloading the machine or leaving cores idle. run_tests() splits the tests of
+a runner over several processes, a Dumper makes several scope dumps at once.
 """
-import collections, concurrent.futures, contextlib, functools, json, os, queue, random, re
+import collections, concurrent.futures, contextlib, functools, json, math, os, queue, random, re
 import shutil, subprocess, sys, tarfile, threading, time, urllib.request
 
 CACHE = os.path.expanduser(os.environ.get('ST_SYNTAX_TESTS_CACHE', '~/.cache/st-syntax-tests'))
@@ -84,6 +84,8 @@ class Result:
         self.load_errors = sorted(set(
             re.findall(r'^(?:error parsing lexer|Error loading syntax file)[^\n]*', out, re.M)
             + re.findall(r'^error: failed to load[^\n]*', out, re.M)))
+        self.missing = 0  # test files a shard should have run, but did not
+        self.seconds = {}  # {'<package>/<test file>': duration}, by run_tests()
 
     @functools.cached_property
     def failures(self):  # on demand: takes long for scope dumps
@@ -91,7 +93,7 @@ class Result:
 
     @property
     def ok(self):
-        return self.rc == 0 and not self.timed_out and not self.load_errors
+        return self.rc == 0 and not self.timed_out and not self.load_errors and not self.missing
 
 
 def parse_failures(out):
@@ -382,11 +384,16 @@ def _stream(runner, timeout, stop=lambda line: None, quiet=None):
     return None if late.is_set() else p.returncode, ''.join(lines), seconds, verdict
 
 
+def quiet_limit(seconds):
+    """Seconds without output telling a hung run, by the durations of its test files. Only a
+    reason to try again: the last attempt gets all the time."""
+    return max([5] + [10 * s for s in seconds])
+
+
 def first_failure(runner, timeout=None, retries=1, where=None, quiet=20):
     """'fail' as soon as one assertion fails (the rest of the run is skipped), 'load' on a
     load error, 'ok' when all tests pass, 'crash' or 'timeout' when no attempt finished.
-    `where`: a list getting the failing test file (`<package>/<path>`); `quiet`: as for
-    _stream(), the last attempt gets all the time."""
+    `where`: a list getting the failing test file (`<package>/<path>`); `quiet`: quiet_limit()."""
     for left in range(retries, -1, -1):
         at = None
 
@@ -416,6 +423,112 @@ def _test_name(path):
     return path.replace('\\', '/').split('/Data/Packages/')[-1]
 
 
+# --- shards ------------------------------------------------------------------------
+
+DURATIONS = os.path.join(CACHE, 'durations.json')  # seconds of each test file in earlier runs
+
+
+def _durations(add=None):
+    try:
+        with open(DURATIONS) as f:
+            known = json.load(f)
+    except (OSError, ValueError):
+        known = {}
+    if add:
+        known.update((t, round((known.get(t, s) + s) / 2, 3)) for t, s in add.items())
+        tmp = '%s.%d' % (DURATIONS, os.getpid())
+        with open(tmp, 'w') as f:
+            json.dump(known, f, indent=0, sort_keys=True)
+        os.replace(tmp, DURATIONS)
+    return known
+
+
+def shard_tests(tests, jobs, known):
+    """Distribute tests ({'<package>/<path>': file}) over at most `jobs` processes, as lists.
+    Tests of a package share compiled syntaxes: they stay together unless they exceed a fair
+    share. `known`: their durations in earlier runs."""
+    cost = {t: known.get(t) or 0.05 + os.path.getsize(p) / 5e6 for t, p in tests.items()}
+    total = sum(cost.values())
+    jobs = max(1, min(jobs, len(tests), math.ceil(total / 0.5)))  # (a process takes 0.1 s to start)
+    groups = {}
+    for t in tests:
+        groups.setdefault(t.split('/')[0], []).append(t)
+    units = []
+    for g in groups.values():
+        units += [g] if sum(cost[t] for t in g) <= total / jobs else [[t] for t in g]
+    load = [[0, []] for _ in range(jobs)]
+    for u in sorted(units, key=lambda u: -sum(cost[t] for t in u)):  # longest first
+        least = min(load, key=lambda x: x[0])
+        least[0] += sum(cost[t] for t in u)
+        least[1] += u
+    return [ts for _, ts in load]
+
+
+def mirror(src, dst, tests, keep):
+    """Recreate a package folder at `dst` with links to its files, without the test files
+    (`tests`: all of them, as paths) not in `keep`."""
+    inner = {d for t in tests for d in _parents(t, src)}
+    todo = [(src, dst)]
+    while todo:
+        a, b = todo.pop()
+        os.makedirs(b)
+        for e in os.scandir(a):
+            if e.path in inner:
+                todo.append((e.path, os.path.join(b, e.name)))
+            elif e.name != '.git' and (e.path not in tests or e.path in keep):
+                os.symlink(e.path, os.path.join(b, e.name))
+
+
+def _parents(path, top):
+    while len(path) > len(top):
+        path = os.path.dirname(path)
+        yield path
+
+
+def run_tests(runner, timeout=None, jobs=None):
+    """Run the tests of a runner like run(), but split over up to `jobs` (default JOBS)
+    processes, each in a runner of its own with all packages, but only its share of the test
+    files. The results are merged; `missing` counts test files which were not run. On Windows
+    it is always one process: the runners would need copies of all packages."""
+    runner = os.path.abspath(runner)
+    pk = os.path.join(runner, 'Data', 'Packages')
+    pkgs = {n: os.path.realpath(os.path.join(pk, n)) for n in os.listdir(pk) if os.path.isdir(os.path.join(pk, n))}
+    tests = {'%s/%s' % (n, t.replace(os.sep, '/')): os.path.join(p, t)
+             for n, p in sorted(pkgs.items()) for t in test_files(p)}
+    known = _durations()
+    parts = shard_tests(tests, 1 if WINDOWS else jobs or JOBS, known)
+    base = auto_runner('shard', runner) if len(parts) > 1 else None
+
+    def one(k):
+        r = runner
+        if base:
+            r = make_runner('%s-%d' % (base, k), fresh_packages=False)
+            own = os.path.join(r, 'Data', 'Packages')
+            for n in set(os.listdir(own)) | set(pkgs):
+                rm(os.path.join(own, n))
+            for n, p in pkgs.items():
+                mirror(p, os.path.join(own, n), {f for t, f in tests.items() if t.startswith(n + '/')},
+                       {tests[t] for t in parts[k]})
+        for left in (1, 0):
+            rc, out, seconds, _ = _stream(r, timeout, quiet=quiet_limit(known.get(t, 2) for t in parts[k]) if left else None)
+            if rc is not None and not _crashed(rc):
+                break
+            print('syntax_tests %s in %s%s' % ('stopped' if rc is None else 'crashed', os.path.basename(r),
+                                               ', trying again' if left else ''), file=sys.stderr, flush=True)
+        return rc, out, seconds
+
+    with concurrent.futures.ThreadPoolExecutor(len(parts)) as ex:
+        done = list(ex.map(one, range(len(parts))))
+    codes = [rc for rc, _, _ in done]
+    hung = None in codes
+    res = Result(-1 if hung else next((rc for rc in codes if rc), 0), '\n'.join(o for _, o, _ in done), timed_out=hung)
+    res.seconds = {t: s for _, _, seconds in done for t, s in seconds.items()}
+    res.missing = len(set(tests) - set(res.seconds))
+    if res.ok:
+        _durations(res.seconds)
+    return res
+
+
 def short_scopes(stack, base=True):
     """Drop the base scope (source.x / text.x) of an actual stack."""
     s = stack.split()
@@ -429,6 +542,8 @@ def summarize(res, limit=30):
     out.append('%s: exit %s, %d test files, %d failing assertions%s' % (
         status, res.rc, len(res.files), len(res.failures),
         ', %d load errors' % len(res.load_errors) if res.load_errors else ''))
+    if res.missing:
+        out.append('  %d test files did not run' % res.missing)
     for e in res.load_errors:
         out.append('  LOAD ' + e[:200])
     for f in res.failures[:limit]:
