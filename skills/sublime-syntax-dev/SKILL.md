@@ -49,7 +49,7 @@ References (read when needed):
    each edit batch, the full runner before finishing, both through
    `runtests.py` (runners: `mkrunner.py`); audit touched syntaxes with
    `prepend_audit.py`, `bailout_audit.py`, `duprules.py`, `tree_audit.py`,
-   `tree_sort.py --check`, `bnf_audit.py` (`check.py` of `sublime-syntax-test`
+   `tree_sort.py --check`, `bnf_audit.py`, `varfmt.py` (`check.py` of `sublime-syntax-test`
    runs them all but `duprules.py`, with the tests).
 5. Report what changed, tests added or changed (with reasons), fast and full
    runner results, open items. No commits, pushes or PRs unless asked. Asked
@@ -253,12 +253,43 @@ References (read when needed):
   can swallow the first word of a multi-word predicate defined elsewhere; let it
   pop on a lookahead for that predicate.
 - **Token lists in variables**: move keyword alternations (3+ alternatives) out
-  of patterns into variables named after their content. Variables are
+  of patterns into variables named after their content (notation: Variables). Variables are
   inherited, so a dialect variable with a base variable's name *replaces* it
   for every base pattern — keep names unique unless an override is intended.
   Before removing words from a variable (to match them elsewhere with another
   scope), grep every use: the same list often feeds lookaheads of other
   rules, which then stop matching.
+
+## Variables
+
+`varfmt.py` checks this notation and writes it (`--write`), `patdiff.py`
+(`sublime-syntax-test`) proves that no pattern changed:
+
+- **Lists of alternatives** (words, tokens or patterns, also within a lookahead or with a
+  common prefix or suffix) are block scalars with one extended group:
+
+  ```yaml
+  simple_types: |-
+    (?xi: smallint | int(?: eger | [248] )? | bigint | real | char(?:acter)?
+    | double\s+precision | reg(?: class | collation | config | database
+      | dictionary | namespace ) )
+  ```
+
+  Lines are filled to 79 columns (the width of the section headers) and continue with
+  `| `, two blanks deeper per nested group; the alternatives of inner groups are padded, too,
+  optional parts without alternatives stay compact. The `i` flag belongs to the outermost
+  group. A comment within the list starts a new line.
+- **Anything else** stays inline and compact: empty and simple patterns, single
+  `{{variables}}`, quoted characters. A block only if the line exceeds 100 columns.
+- **A variable is text**, pasted into the patterns: group alternatives (`a|b` turns
+  `x{{v}}y` into `xa|by`) and never start with a free `(?x)` (the rest of the using pattern
+  becomes extended). A variable used in a character class is a plain list of characters.
+- **Extended mode reaches nested variables**: a blank or `#` to be matched needs a backslash
+  or class in every variable, also in the overrides of derived syntaxes and other packages (an
+  interpolation opener `#{` turns the rest of the line into a comment).
+
+A change of notation over many variables is done by a script working on the baseline revision,
+not on its own last result: settle the rules on a sample, and when they change, run it again.
 
 ## Interpolation
 
@@ -344,6 +375,9 @@ assertion and mutation scripts live in the `sublime-syntax-test` skill.
 - `prepend_audit.py <syntax> ...` — `meta_prepend` contexts that begin with a
   catch-all and therefore shadow the base context (includes are resolved
   through the `extends` chain).
+- `varfmt.py [--write] [--rev REV] [--width N] [--max N] <syntax> ...` — notation of the
+  variables (Variables), ungrouped ones which split patterns using them, bare `(?!)`, empty
+  alternatives; `--rev`: only variables changed since. Knows the syntaxes extending the file.
 - `rxlib.py` — import API for patterns: `alternatives()`, `groups()`, `expand()` (variables),
   `tree()` (normalized, equal for equivalent notations), `same()`.
 - `bnf_audit.py <base syntax> <dialect>... [--list dup|undefined|mismatch|undocumented|style|nolink]`
