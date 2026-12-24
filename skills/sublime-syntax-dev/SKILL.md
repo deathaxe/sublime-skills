@@ -254,19 +254,34 @@ References (read when needed):
   scope), grep every use: the same list often feeds lookaheads of other
   rules, which then stop matching.
 
-## Injections by embedding syntaxes
+## Interpolation
 
-Hosts (format strings, templates) `extends` a syntax and prepend its
-`prototype`-like contexts. A prepended rule wins ties at the same position, so:
+Hosts (format strings, templates) inject placeholders: they `extends` a syntax, prepend
+its prototypes and override its variables. A syntax meant for that offers
 
-- every context pushed on the way to a name sets
-  `meta_include_prototype: false` (and gets comments, own or included), else
-  the placeholder is taken before the name context sees it. The setting of a
-  merely *included* context is ignored.
-- patterns a host's placeholders collide with (quotes, braces, the start of a
-  name) are variables the host overrides.
-- test with a test host and compare a real name to a placeholder in every
-  name position.
+- **hooks**: beside `prototype` empty contexts included by the content contexts of
+  comments, names and strings (`comment-prototype`, `identifier-prototype`,
+  `string-prototype`), and a never-matching variable (`interpolation_start: (?!x)x`)
+  as an alternative wherever a name may begin;
+- **variables for what placeholders collide with**, used in every pattern and lookahead
+  instead of the literal character:
+  - quotes may become two characters (`\\"`): write a doubled one
+    `(?:{{single_quote}}){2}`, keep it out of character classes, and let escape rules
+    not take the closing quote (`(?!{{single_quote}})`);
+  - `brace_start`, `brace_end`: template hosts exclude their openers (`{{`, `{%`, `{#`);
+  - `backslash` and what it escapes (`escaped_character`): hosts double it.
+
+Template hosts scope output (`{{ x }}`) through the hooks, but statements and comments
+(`{% tag %}`, `{# … #}`) by prepending `comments` and `string-prototype`: these are
+skipped like comments on the way to a name.
+
+A prepended rule wins ties at the same position, so every context pushed on the way to a
+name sets `meta_include_prototype: false` (and gets comments, own or included), else the
+placeholder is taken before the name context sees it. The setting of a merely *included*
+context is ignored.
+
+Tests: hidden hosts and one test file per derived syntax below `tests/`; compare a real
+name to a placeholder in every name position, and add a fixture with each new position.
 
 ## Things that break other packages
 
