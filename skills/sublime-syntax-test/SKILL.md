@@ -99,6 +99,8 @@ each commit. The single calls, for the steps between:
   rule there and compare edge cases with `probe.py <package> <syntax> -e CODE
   --diff <copy>`. One-shot keyword pops (`pop: 1` before a closing `else-pop`) are
   listed apart: only a repeated keyword catches them, no fixture needed.
+  Contexts are compared by name, so sorting, moving or renaming them selects
+  nothing.
 - Whole syntaxes take long (thousands of mutations): run `mutate.py --lines
   1-99999 --resume <log>` in the background on a copy of the package; it reports
   the remaining time and continues after an interruption.

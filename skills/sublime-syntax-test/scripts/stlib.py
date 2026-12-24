@@ -370,6 +370,48 @@ def added_lines(pkg, rev, path):
     return res
 
 
+def context_bodies(text):
+    """{context: [(line number, stripped line)]} of a syntax file, without comments and headers"""
+    res, name, inside = {}, None, False
+    for i, l in enumerate(text.split('\n'), 1):
+        if re.match(r'\w', l):
+            inside, name = l.startswith('contexts:'), None
+        m = re.match(r'  ([\w-]+):', l) if inside else None
+        if m:
+            name = m[1]; res[name] = []
+        elif name and l.strip() and not l.lstrip().startswith('#'):
+            res[name].append((i, l.strip()))
+    return res
+
+
+def changed_syntax_lines(pkg, rev, path):
+    """added_lines() of a syntax file by content: contexts are compared by name, so sorting,
+    moving or renaming one (the old one is gone, most lines are the same) changes nothing in
+    it; the order of the rules within a context counts."""
+    import difflib
+    added = added_lines(pkg, rev, path)
+    old = subprocess.run(['git', '-C', pkg, 'show', '%s:%s%s' % (rev, git_prefix(pkg), path)],
+                         capture_output=True, text=True, encoding='utf-8')
+    if old.returncode or not added:
+        return added
+    was, now = context_bodies(old.stdout), context_bodies(open(os.path.join(pkg, path), encoding='utf-8').read())
+    gone = {n: [t for _, t in b] for n, b in was.items() if n not in now}
+    res = added - {i for b in now.values() for i, _ in b}
+    for name, body in now.items():
+        lines = [t for _, t in body]
+        if name in was:
+            ref = [t for _, t in was[name]]
+        else:
+            ratio = lambda b: difflib.SequenceMatcher(None, b, lines, autojunk=False).ratio()
+            best = max(gone, key=lambda n: ratio(gone[n]), default=None)
+            ref = gone[best] if best and ratio(gone[best]) >= 0.6 else []
+        if ref != lines:
+            for tag, _, _, a, b in difflib.SequenceMatcher(None, ref, lines, autojunk=False).get_opcodes():
+                if tag != 'equal':
+                    res.update(i for i, _ in body[a:b])
+    return res
+
+
 def test_files(pkg):
     res = []
     for root, dirs, files in os.walk(pkg):

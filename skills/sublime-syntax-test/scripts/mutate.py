@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """mutate.py <package_dir> [<line regex>] [--diff [REV]] [--lines A-B[,C-D]] [--context REGEX]
                  [--files GLOB] [--sub TEXT] [--delete] [--with DIR]... [--jobs N] [--timeout S] [--verbose]
-                 [--no-auto-with] [--all-tests] [--resume LOG]
+                 [--no-auto-with] [--all-tests] [--all-moved] [--resume LOG]
 
 Mutation check without touching the working tree: each selected syntax line is mutated
 in a copy of the package, the tests run, and a mutation no test notices is reported
@@ -10,7 +10,9 @@ count (tests are skipped).
 
 Selection (syntax files matching --files, default *.sublime-syntax):
   --diff [REV]       lines added or changed since REV (default HEAD); the default when no
-                     other selection is given: check exactly what you changed
+                     other selection is given: check exactly what you changed. Contexts are
+                     compared by name: lines only sorted, moved or in a renamed one are not
+                     changed (--all-moved: mutate them, too)
   --lines 20-49      line ranges;  --context REGEX  all lines of contexts whose name matches
   <line regex>       lines matching it (combine with --sub TEXT: regex replacement)
 
@@ -79,7 +81,7 @@ def context_of(lines, i):
 def selected(f, lines):
     sel = set(range(1, len(lines) + 1))
     if rev:
-        sel &= stlib.added_lines(pkg, rev, f)
+        sel &= (stlib.added_lines if '--all-moved' in a else stlib.changed_syntax_lines)(pkg, rev, f)
     if '--lines' in a:
         rng = set()
         for part in opt('--lines').split(','):
