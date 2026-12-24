@@ -30,7 +30,7 @@ runners = {'old': queue.Queue(), 'new': queue.Queue()}
 for side, src_pkg in (('old', old), ('new', pkg)):
     base = stlib.auto_runner('dd-' + side, pkg)
     for k in range(2):
-        runners[side].put(stlib.make_runner('%s-%d' % (base, k), link=withs + [src_pkg]))
+        runners[side].put(stlib.make_runner('%s-%d' % (base, k), bare=withs + [src_pkg]))
 
 
 def dump(side, *args, **kw):

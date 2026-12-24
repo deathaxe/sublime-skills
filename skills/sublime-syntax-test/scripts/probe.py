@@ -30,7 +30,7 @@ if not syn.startswith('Packages/'):
 if os.path.exists(os.path.join(target, 'syntax_tests')):
     runner = target
 else:
-    runner = stlib.make_runner(stlib.auto_runner('probe', target), link=withs + [target])
+    runner = stlib.make_runner(stlib.auto_runner('probe', target), bare=withs + [target])
 body = '\n'.join(codes) if codes else open(pos[2]).read()
 # the dump's assertion lines are parsed as code too: use the comment token of the syntax's tests
 tok = a[a.index('--comment') + 1] if '--comment' in a else None
@@ -65,7 +65,7 @@ try:
                                                                os.path.basename(target)))
         if os.path.basename(src) != os.path.basename(target):
             sys.exit('--diff: the other folder must be named %s, too' % os.path.basename(target))
-        old = stlib.dump(stlib.make_runner(stlib.auto_runner('probe-old', target), link=withs + [src]), syn, text)
+        old = stlib.dump(stlib.make_runner(stlib.auto_runner('probe-old', target), bare=withs + [src]), syn, text)
 except RuntimeError as e:
     sys.exit(str(e))
 if '--json' in a:

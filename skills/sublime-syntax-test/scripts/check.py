@@ -111,7 +111,7 @@ with cf.ThreadPoolExecutor(3) as ex:  # the slow ones first, the quick ones as s
         out, rc = fu.result()
         lines = [l for l in out.split('\n') if l.strip()]
         if name == 'dump diff':
-            lines = [l for l in lines if not l.endswith(': no changes')] or ['no changes']
+            lines = [l for l in lines if not l.endswith(': no changes')] + ['no changes'] * (rc == 0)
         if name == 'mutations' and 'no lines selected' in out:
             rc = 0
         if name == 'full' and note:

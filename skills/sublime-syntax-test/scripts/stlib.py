@@ -148,10 +148,11 @@ def auto_withs(pkg, withs, argv):
     return list(withs) + [d for d in embedded_packages(pkg) if os.path.basename(d) not in have]
 
 
-def make_runner(path, link=(), copy=(), fresh_packages=True):
+def make_runner(path, link=(), copy=(), bare=(), fresh_packages=True):
     """Create a runner at `path` (extract the archive once) and install packages:
-    `link` folders are symlinked, `copy` folders copied without .git. Other packages
-    (except Default) are removed when `fresh_packages`."""
+    `link` folders are symlinked, `copy` folders copied without .git, `bare` ones without
+    their syntax tests too: a runner always runs every test it holds, scope dumps need none
+    of them. Other packages (except Default) are removed when `fresh_packages`."""
     if not os.path.exists(os.path.join(path, 'syntax_tests')):
         os.makedirs(path, exist_ok=True)
         if WINDOWS:  # tar in WSL keeps the binary executable for the Linux side
@@ -166,7 +167,7 @@ def make_runner(path, link=(), copy=(), fresh_packages=True):
                     t.extract(mbr, path)
     pk = os.path.join(path, 'Data', 'Packages')
     os.makedirs(pk, exist_ok=True)
-    want = {os.path.basename(os.path.abspath(p)) for p in list(link) + list(copy)}
+    want = {os.path.basename(os.path.abspath(p)) for p in [*link, *copy, *bare]}
     if fresh_packages:
         for n in os.listdir(pk):
             if n not in ('Default',) and n not in want:
@@ -178,10 +179,11 @@ def make_runner(path, link=(), copy=(), fresh_packages=True):
             wsl('ln', '-sfn', to_wsl(p), to_wsl(d))
         else:
             os.symlink(os.path.abspath(p), d)
-    for p in copy:
+    for p in [*copy, *bare]:
         d = os.path.join(pk, os.path.basename(os.path.abspath(p)))
         rm(d)
-        shutil.copytree(p, d, ignore=shutil.ignore_patterns('.git'), symlinks=True)
+        skip = ('.git',) if p in copy else ('.git', 'syntax_test_*')
+        shutil.copytree(p, d, ignore=shutil.ignore_patterns(*skip), symlinks=True)
     return path
 
 
@@ -244,13 +246,15 @@ def auto_runner(purpose, pkg):
 TIMEOUT = int(os.environ.get('ST_SYNTAX_TESTS_TIMEOUT', 120))  # seconds per attempt
 
 
-def run(runner, timeout=None, retries=1):
+def run(runner, timeout=None, retries=1, first=None):
     """Run the tests of a runner. The binary hangs sporadically (futex wait, or one thread
-    spinning): a run is stopped after `timeout` seconds and repeated `retries` times. The
+    spinning): a run is stopped after `timeout` seconds and repeated `retries` times. `first`:
+    shorter limit of all attempts but the last, for runs known to be quick. The
     result of a run that never finished has `timed_out` set: its output is incomplete."""
     cmd, cwd = runner_cmd(runner)
-    timeout = timeout or TIMEOUT
+    limit = timeout or TIMEOUT
     for left in range(retries, -1, -1):
+        timeout = min(first or limit, limit) if left else limit
         try:
             p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, encoding='utf-8',
                                errors='replace', timeout=timeout)
@@ -258,7 +262,7 @@ def run(runner, timeout=None, retries=1):
         except subprocess.TimeoutExpired as e:
             out = (e.stdout or b'').decode(errors='replace') if isinstance(e.stdout, bytes) else (e.stdout or '')
             print('syntax_tests stopped after %ds in %s%s' % (
-                timeout, os.path.basename(runner), ', trying again' if left else ''), file=sys.stderr, flush=True)
+                round(timeout), os.path.basename(runner), ', trying again' if left else ''), file=sys.stderr, flush=True)
     return Result(-1, out, timed_out=True)
 
 
@@ -464,7 +468,9 @@ def dump(runner, syntax, text, space=False, timeout=None, ext='.txt'):
                 out.append(pre + '^' * (len(l) - len(pre)) + ' xxx.bogus')
     try:
         open(os.path.join(d, 'syntax_test_tok' + ext), 'w').write('\n'.join(out) + '\n')
-        result = run(runner, timeout)
+        # a clean dump takes seconds (2 MB: 6 s): do not wait long for a hung one, but give
+        # the last attempt all the time
+        result = run(runner, timeout, retries=2, first=10 + 10 * len(text) / 1e6)
     finally:
         shutil.rmtree(d)
     r = result.out
