@@ -12,7 +12,7 @@ archive, linking and removing packages and running the tests go through WSL, so 
 links are Linux symlinks the runner can follow. Files the scripts write (copies, dumps,
 mutants) use plain Windows paths.
 """
-import collections, json, os, re, shutil, subprocess, sys, tarfile, urllib.request
+import collections, functools, json, os, re, shutil, subprocess, sys, tarfile, urllib.request
 
 CACHE = os.path.expanduser(os.environ.get('ST_SYNTAX_TESTS_CACHE', '~/.cache/st-syntax-tests'))
 TAR = os.path.expanduser(os.environ.get('ST_SYNTAX_TESTS_TAR', os.path.join(CACHE, 'st.tar.xz')))
@@ -23,7 +23,6 @@ URL = 'https://download.sublimetext.com/latest/dev/linux/x64/syntax_tests'
 WINDOWS = (os.environ.get('ST_SYNTAX_TESTS_WSL') == '1' if 'ST_SYNTAX_TESTS_WSL' in os.environ
            else os.name == 'nt' or sys.platform in ('cygwin', 'msys'))
 _wslpaths = {}
-
 
 def wsl(*cmd, check=True, timeout=None):
     """Run a command inside WSL (Windows only)."""
@@ -72,7 +71,10 @@ class Result:
         self.load_errors = sorted(set(
             re.findall(r'^(?:error parsing lexer|Error loading syntax file)[^\n]*', out, re.M)
             + re.findall(r'^error: failed to load[^\n]*', out, re.M)))
-        self.failures = parse_failures(out)
+
+    @functools.cached_property
+    def failures(self):  # on demand: takes long for scope dumps
+        return parse_failures(self.out)
 
     @property
     def ok(self):
@@ -486,6 +488,9 @@ def assertion_re(tok):
 
 # --- scope dumps ------------------------------------------------------------------
 
+DIGITS = tuple('0123456789')
+
+
 def dump(runner, syntax, text, space=False, timeout=None, ext='.txt'):
     """Scopes of every token of every code line of a test file text.
     Returns {'lines': [...], 'tokens': {line index: [[start, end, [scopes]], ...]}}."""
@@ -524,23 +529,24 @@ def dump(runner, syntax, text, space=False, timeout=None, ext='.txt'):
     for k, l in enumerate(out[1:], 2):
         if not ASSERT.match(l):
             src_of[k] = idx[n]; n += 1
-    res, cur, active = {}, None, False
+    res, row, known = {}, None, {}
     for l in r.split('\n'):
-        h = re.search(r'(\S*syntax_test_\S+):\d+:\d+$', l)
-        if h:
-            active = 'Tok/' in h.group(1); cur = None; continue
-        if not active:
-            continue
-        m = re.match(r'^\s*(\d+) \| (.*)$', l)  # right-aligned line numbers
-        if m:
-            k = int(m.group(1))
-            if k not in src_of:
-                k = max(x for x in src_of if x < k)
-            cur = src_of[k]; res.setdefault(cur, {}); continue
-        m = re.match(r'^\s+\|( *)(\^+)\s+(.*)$', l)
-        if m and cur is not None and 'did not match' not in l:
-            a = len(m.group(1)) - 1; b = a + len(m.group(2))
-            res[cur][a] = (a, b, m.group(3).split()[1:])
+        if row is not None and l.startswith(' '):  # `  |   ^^^ source.x scope ...`
+            l = l[l.index('|') + 1:]
+            t = l.lstrip(' ')
+            carets, _, scopes = t.partition(' ')
+            at = len(l) - len(t) - 1
+            if scopes not in known:
+                known[scopes] = scopes.split()[1:]
+            row[at] = (at, at + len(carets), known[scopes])
+        elif l == 'actual:':
+            row = line
+        else:
+            row = None
+            h = re.search(r'syntax_test_tok[^/\\]*:(\d+):\d+$', l) if l.endswith(DIGITS) else None
+            if h:
+                k = int(h[1])
+                line = res.setdefault(src_of[k if k in src_of else max(x for x in src_of if x < k)], {})
     if not res and any(l.strip() for l in L[1:]):
         raise RuntimeError('no scope dump of %s: %s' % (
             syntax, '; '.join(result.load_errors) or 'syntax_tests printed no scopes (exit %s)' % result.rc))
@@ -551,10 +557,10 @@ def diff_summary(a, b):
     """Changed characters per kind of change: [(count, added, removed, (line, text))]."""
     L = a['lines']
     kinds, ex = collections.Counter(), {}
-    for k in set(a['tokens']) | set(b['tokens']):
+    for k in sorted(set(a['tokens']) | set(b['tokens']), key=int):
         ca = {c: tuple(sc) for x, y, sc in a['tokens'].get(k, []) for c in range(x, y)}
         cb = {c: tuple(sc) for x, y, sc in b['tokens'].get(k, []) for c in range(x, y)}
-        for c in set(ca) | set(cb):
+        for c in sorted(set(ca) | set(cb)):
             sa, sb = ca.get(c, ()), cb.get(c, ())
             if sa == sb:
                 continue
