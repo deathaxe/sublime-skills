@@ -39,15 +39,20 @@ _models, _checkouts = {}, {}
 def resolve(path, extends):
     """file of an `extends` value, in the package or a sibling one, or None"""
     if extends.startswith('Packages/'):
-        cand = os.path.join(os.path.dirname(os.path.dirname(path)), extends[9:])
-        if os.path.exists(cand):
-            return cand
+        d = os.path.dirname(os.path.abspath(path))
+        while d != os.path.dirname(d):  # syntaxes may lie in subfolders of their package
+            d = os.path.dirname(d)
+            cand = os.path.join(d, extends[9:])
+            if os.path.exists(cand):
+                return cand
     return tree_sort.resolve(path, extends)  # nested files, bare names of neighbours
 
 
 def checkout(path):
     """{file: (text, files it extends)} of all syntaxes of the package and its siblings"""
-    top = os.path.dirname(os.path.dirname(os.path.abspath(path)))
+    pkg = os.path.dirname(os.path.abspath(path))
+    above, _, rest = (pkg + os.sep).rpartition(os.sep + 'Packages' + os.sep)
+    top = above + os.sep + 'Packages' if rest else os.path.dirname(pkg)  # (it may lie in a subfolder)
     if top not in _checkouts:
         res = _checkouts[top] = {}
         for root, dirs, files in os.walk(top):
