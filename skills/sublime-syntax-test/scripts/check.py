@@ -14,8 +14,8 @@ time limit:
   red check   redcheck.py: added code lines without an assertion failing at REV
   segments    segfix.py: new fixtures whose structure metas are not asserted (--write adds them)
   stress      stress.py: scope changes on broken statements since REV (recovery, split words)
-  audits      tree_sort --check, tree_audit, prepend_audit, bnf_audit, bailout_audit and
-              varfmt (variables changed since REV) of the sublime-syntax-dev skill next to this
+  audits      tree_sort --check, tree_audit, prepend_audit, bnf_audit, bailout_audit, varfmt
+              and wordsort (lines changed since REV) of the sublime-syntax-dev skill next to this
               one, `git diff --check`, long comment lines (over 100 columns, URLs excepted)
 
 Prints a section per check, its findings only. A section longer than --dump-lines (default 30)
@@ -77,11 +77,11 @@ def audits():
         names = (stlib.git(pkg, 'diff', '--relative', '--name-only', '--diff-filter=d', rev, *SYNTAXES)
                  + stlib.git(pkg, 'ls-files', '--others', '--exclude-standard', *SYNTAXES)).split('\n')
         changed = [n for n in names if n]
-        with cf.ThreadPoolExecutor(len(calls) + 1) as ex:
-            notation = ex.submit(audit, 'varfmt.py', '--rev', rev, *changed) if changed else None
+        with cf.ThreadPoolExecutor(len(calls) + 2) as ex:
+            notation = [(t, ex.submit(audit, t + '.py', '--rev', rev, *changed)) for t in ('varfmt', 'wordsort') if changed]
             (order, rc), *res = ex.map(lambda c: audit(c[0], *syn, *c[1:]), calls)
-        if notation:
-            out += ['varfmt: ' + l for l in notation.result()[0].split('\n') if l.strip()]
+        for t, fu in notation:
+            out += [t + ': ' + l for l in fu.result()[0].split('\n') if l.strip()]
         if rc:
             out.append('tree_sort: ' + order.strip())
         tree, prepend, bailout, *bnf = [s.split('\n') for s, _ in res]
