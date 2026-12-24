@@ -22,13 +22,14 @@ Mutation per line (--delete: always delete the line):
   chain entry `- ctx` -> `- immediately-pop` (or deleted)  everything else -> deleted
 Comments, section lines and context headers are skipped.
 
-Runners: --jobs copies (default 4) in ~/.cache/st-syntax-tests/auto/mut-<package>-<k>,
+Runners: --jobs copies (default: one per core) in ~/.cache/st-syntax-tests/auto/mut-<package>-<k>,
 each with a copy of the package plus --with links; sibling packages defining scopes the
 package embeds (`scope:source.regexp`) are linked automatically (--no-auto-with: off). The unmutated
 copy must be green first; a mutation run is stopped after --timeout seconds (default 10x the
 clean run, at least 15) and retried once; an uncaught mutation is confirmed by a second run. Each mutation runs only the tests of syntaxes that
 see the mutated file (itself and those extending, including or embedding it; --all-tests:
-every test) and stops at the first failing assertion. --resume LOG keeps the results of
+every test) and stops at the first failing assertion; first the test file that caught the
+closest line, then those changed since REV, then all others. --resume LOG keeps the results of
 finished mutations and skips them in the next run (for long checks; discarded as soon as a
 syntax or test changes). Output: UNCAUGHT lines, a summary (progress on stderr when more than
 500 are selected); one-shot keyword pops (`pop: 1` before a closing else-pop) are listed
@@ -152,7 +153,7 @@ for f in files:
 if not jobs:
     sys.exit('no lines selected%s' % (' (no changes since %s; use --lines/--context/<regex>)' % rev if rev else ''))
 
-njobs = 1 if legacy else max(1, min(int(opt('--jobs', 4)), len(jobs)))
+njobs = 1 if legacy else max(1, min(int(opt('--jobs', stlib.JOBS)), len(jobs)))
 runners = []
 for k in range(njobs):
     if legacy:
@@ -165,14 +166,11 @@ for k in range(njobs):
     else:
         r = stlib.make_runner('%s-%d' % (stlib.auto_runner('mut', pkg), k), link=withs, copy=[pkg])
     runners.append(r)
-t0 = time.time()
-base = stlib.run(runners[0])
+base = stlib.run_tests(runners[0])
 if not base.ok:
     print('unmutated package is not green, mutations are meaningless:')
     print(stlib.summarize(base, 10))
     sys.exit(2)
-# a hung runner must not stall the check: scale the timeout to the clean run
-timeout = int(opt('--timeout', max(15, 10 * (time.time() - t0))))
 
 # only the tests of syntaxes that see the mutated file can notice the mutation
 tests = {t: stlib.header_syntax(open(os.path.join(pkg, t), encoding='utf-8').read()) for t in stlib.test_files(pkg)}
@@ -188,6 +186,40 @@ def needed_tests(f):
 
 
 needed = {f: needed_tests(f) for f in {j[0] for j in jobs}}
+
+
+seconds = {t: base.seconds.get('%s/%s' % (os.path.basename(pkg), t.replace(os.sep, '/')), 0) for t in tests}
+changed = {t for t in tests if stlib.added_lines(pkg, rev or 'HEAD', t)}
+caught_by = {f: {} for f in needed}  # {line: test file}
+
+
+def timeout(want):
+    """a hung runner must not stall the check: scale the limit to the clean run"""
+    return int(opt('--timeout', max(15, 10 * sum(seconds[t] for t in want))))
+
+
+def verdict_of(r, f, n):
+    """first_failure() of the mutated file `f`, the test files most likely to fail first."""
+    left, steps = set(needed[f]), []
+    with lock:
+        near = min(caught_by[f], key=lambda k: abs(k - n), default=None)
+        near = {caught_by[f][near]} if near else set()
+    for want in (left,) if legacy else (near, changed, left):
+        want = want & left
+        if want:
+            steps.append(want); left -= want
+    # passing all once is not enough: very rarely a run passes by mistake
+    for want in steps + [needed[f]]:
+        if not legacy:
+            install_tests(r, want)
+        where = []
+        verdict = stlib.first_failure(r, timeout(want), where=where, quiet=stlib.quiet_limit(seconds[t] for t in want))
+        if verdict != 'ok':
+            if where:
+                with lock:
+                    caught_by[f][n] = os.path.join(*where[0].split('/')[1:])
+            break
+    return verdict
 
 
 def mutate(new, n, orig):
@@ -281,13 +313,8 @@ def check(job):
         r = free.pop()
     path = os.path.join(r, 'Data', 'Packages', os.path.basename(pkg), f)
     try:
-        if not legacy:
-            install_tests(r, needed[f])
         open(path, 'w').write(mutated)
-        verdict = stlib.first_failure(r, timeout)
-        if verdict == 'ok':  # seen once: a run passing by mistake
-            verdict = stlib.first_failure(r, timeout)
-        flag = FLAGS[verdict]
+        flag = FLAGS[verdict_of(r, f, n)]
     finally:
         open(path, 'w').write(orig)
         with lock:
@@ -307,7 +334,10 @@ def check(job):
 
 results = []
 with cf.ThreadPoolExecutor(njobs) as ex:
-    for job, flag in ex.map(check, jobs):
+    # those with the most tests first: no long run is left over at the end
+    order = sorted(jobs, key=lambda j: -sum(seconds[t] for t in needed[j[0]]))
+    futures = {id(j): ex.submit(check, j) for j in order}
+    for job, flag in (futures[id(j)].result() for j in jobs):
         results.append((job, flag))
         f, n, ctx, text, kind = job[:5]
         if '--verbose' in a or flag == 'UNCAUGHT':
