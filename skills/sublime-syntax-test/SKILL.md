@@ -74,6 +74,13 @@ time with a limit of 120 s (env `ST_SYNTAX_TESTS_TIMEOUT`), and report it (`TIME
 compared`); such a result is no result, run it again. A hang repeating on the same
 input is a loop in the syntax. Never run the binary without a time limit.
 
+Parallel runs: the binary uses one core, so the scripts split their work (dumps,
+mutations) and share one slot per core, across all scripts and sessions
+(env `ST_SYNTAX_TESTS_JOBS` changes the number; little free memory lowers it). Just start
+independent scripts together; don't limit `--jobs` or queue them by hand. A new script
+starts the binary through `stlib.run()`, `first_failure()` or a `Dumper`, which take the
+slots; never through `subprocess`.
+
 Verification: `check.py <package>` runs all of it in parallel (full runner, dump
 diff, mutation check, red check, stress run, audits of `sublime-syntax-dev`); use it
 before each commit. The single calls, for the steps between:

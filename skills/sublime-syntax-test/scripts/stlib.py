@@ -11,8 +11,15 @@ distribution with tar and xz). Runners stay on the Windows file system; extracti
 archive, linking and removing packages and running the tests go through WSL, so the
 links are Linux symlinks the runner can follow. Files the scripts write (copies, dumps,
 mutants) use plain Windows paths.
+
+Parallel runs: the binary runs its tests on one core. Every run of it (and every audit of
+check.py) holds a slot(): there is one per core, shared by all scripts and sessions of the
+machine (env ST_SYNTAX_TESTS_JOBS: another number). So scripts start all work they have at
+once, without overloading the machine or leaving cores idle. A Dumper makes several scope
+dumps at once.
 """
-import collections, functools, json, os, re, shutil, subprocess, sys, tarfile, threading, time, urllib.request
+import collections, concurrent.futures, contextlib, functools, json, os, queue, random, re
+import shutil, subprocess, sys, tarfile, threading, time, urllib.request
 
 CACHE = os.path.expanduser(os.environ.get('ST_SYNTAX_TESTS_CACHE', '~/.cache/st-syntax-tests'))
 TAR = os.path.expanduser(os.environ.get('ST_SYNTAX_TESTS_TAR', os.path.join(CACHE, 'st.tar.xz')))
@@ -22,7 +29,13 @@ URL = 'https://download.sublimetext.com/latest/dev/linux/x64/syntax_tests'
 # ST_SYNTAX_TESTS_WSL=1|0 forces the choice
 WINDOWS = (os.environ.get('ST_SYNTAX_TESTS_WSL') == '1' if 'ST_SYNTAX_TESTS_WSL' in os.environ
            else os.name == 'nt' or sys.platform in ('cygwin', 'msys'))
+JOBS = int(os.environ.get('ST_SYNTAX_TESTS_JOBS') or 0) or (
+    len(os.sched_getaffinity(0)) if hasattr(os, 'sched_getaffinity') else os.cpu_count() or 1)
 _wslpaths = {}
+
+if hasattr(os, 'nice') and os.nice(0) < 5:  # leave the desktop responsive (inherited by all runs)
+    os.nice(5 - os.nice(0))
+
 
 def wsl(*cmd, check=True, timeout=None):
     """Run a command inside WSL (Windows only)."""
@@ -212,26 +225,75 @@ def lock_runner(runner):
             _locks[runner] = _take_lock(runner)
 
 
+def _try_lock(f):
+    """Lock an open file without waiting: False when somebody else holds it."""
+    try:
+        import fcntl
+    except ImportError:  # Windows
+        import msvcrt
+        try:
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError:
+            return False
+        return True
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return False
+    return True
+
+
 def _take_lock(runner):
     os.makedirs(os.path.dirname(runner), exist_ok=True)
     f = open(runner + '.lock', 'a+')
-    try:
-        import fcntl
-        try:
-            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
+    told = False
+    while not _try_lock(f):
+        if not told:
             print('waiting for %s (in use by another run)' % os.path.basename(runner),
                   file=sys.stderr, flush=True)
-            fcntl.flock(f, fcntl.LOCK_EX)
-    except ImportError:  # Windows
-        import msvcrt, time
-        while True:
-            try:
-                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
-                break
-            except OSError:
-                time.sleep(1)
+            told = True
+        time.sleep(0.2)
     return f
+
+
+_held = threading.local()
+SPARE = 500  # MB: twice the need of a usual run, the full runner's take a bit more
+
+
+def _available():
+    try:
+        with open('/proc/meminfo') as f:
+            return int(re.search(r'MemAvailable:\s+(\d+)', f.read())[1]) // 1024
+    except (OSError, TypeError):  # not Linux
+        return JOBS * SPARE
+
+
+@contextlib.contextmanager
+def slot():
+    """Hold one of the JOBS slots of the machine while keeping a core busy, waiting for a free
+    one. A slot is a locked file: it is free again when its process ends, however it does. With
+    little memory left only the first ones are given. Reentrant within a thread."""
+    if getattr(_held, 'slot', False):
+        yield
+        return
+    folder = os.path.join(CACHE, 'slots')
+    os.makedirs(folder, exist_ok=True)
+    got = None
+    while not got:
+        for k in range(max(1, min(JOBS, _available() // SPARE))):
+            f = open(os.path.join(folder, str(k)), 'a+')
+            if _try_lock(f):
+                got = f
+                break
+            f.close()
+        else:
+            time.sleep(random.uniform(0.02, 0.06))
+    _held.slot = True
+    try:
+        yield
+    finally:
+        _held.slot = False
+        got.close()
 
 
 def auto_runner(purpose, pkg):
@@ -259,8 +321,9 @@ def run(runner, timeout=None, retries=1, first=None):
     for left in range(retries, -1, -1):
         timeout = min(first or limit, limit) if left else limit
         try:
-            p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, encoding='utf-8',
-                               errors='replace', timeout=timeout)
+            with slot():
+                p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, encoding='utf-8',
+                                   errors='replace', timeout=timeout)
             if not _crashed(p.returncode) or not left:
                 return Result(p.returncode, p.stdout + p.stderr)
             what = 'crashed'
@@ -288,31 +351,32 @@ def _stream(runner, timeout, stop=lambda line: None, quiet=None):
     else:
         quiet = None
     lines, starts, verdict = [], [], None
-    t0 = time.time()
-    p = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                         encoding='utf-8', errors='replace')
-    late, over, seen = threading.Event(), threading.Event(), [time.monotonic()]
+    with slot():
+        t0 = time.time()
+        p = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                             encoding='utf-8', errors='replace')
+        late, over, seen = threading.Event(), threading.Event(), [time.monotonic()]
 
-    def watch(end=time.monotonic() + (timeout or TIMEOUT)):
-        while not over.wait(0.5):
-            now = time.monotonic()
-            if now > end or quiet and now > seen[0] + (quiet if starts else min(quiet, 3)):
-                late.set(); p.kill()
-                return
+        def watch(end=time.monotonic() + (timeout or TIMEOUT)):
+            while not over.wait(0.5):
+                now = time.monotonic()
+                if now > end or quiet and now > seen[0] + (quiet if starts else min(quiet, 3)):
+                    late.set(); p.kill()
+                    return
 
-    threading.Thread(target=watch, daemon=True).start()
-    try:
-        for l in p.stdout:
-            lines.append(l); seen[0] = time.monotonic()
-            if l.startswith('Running: '):
-                starts.append((time.time(), _test_name(l[9:].rstrip('\n'))))
-            verdict = stop(l)
-            if verdict:
-                p.kill()
-                break
-        p.wait()
-    finally:
-        over.set(); p.stdout.close()
+        threading.Thread(target=watch, daemon=True).start()
+        try:
+            for l in p.stdout:
+                lines.append(l); seen[0] = time.monotonic()
+                if l.startswith('Running: '):
+                    starts.append((time.time(), _test_name(l[9:].rstrip('\n'))))
+                verdict = stop(l)
+                if verdict:
+                    p.kill()
+                    break
+            p.wait()
+        finally:
+            over.set(); p.stdout.close()
     ends = [t for t, _ in starts[1:]] + [time.time()]
     seconds = {name: end - t if live else (ends[-1] - t0) / len(starts) for (t, name), end in zip(starts, ends)}
     return None if late.is_set() else p.returncode, ''.join(lines), seconds, verdict
@@ -598,6 +662,26 @@ def dump(runner, syntax, text, space=False, timeout=None, ext='.txt'):
         raise RuntimeError('no scope dump of %s: %s' % (
             syntax, '; '.join(result.load_errors) or 'syntax_tests printed no scopes (exit %s)' % result.rc))
     return {'lines': L, 'tokens': {str(k): sorted(v.values()) for k, v in res.items()}}
+
+
+class Dumper:
+    """Scope dumps with the syntaxes of the package folders `bare`, several at once: submit()
+    takes the arguments of dump() after the runner and returns a future."""
+    def __init__(self, purpose, pkg, bare):
+        base = auto_runner(purpose, pkg)
+        self.pool, self.runners = concurrent.futures.ThreadPoolExecutor(JOBS), queue.LifoQueue()
+        for k in reversed(range(JOBS)):  # made when needed
+            self.runners.put(functools.cache(functools.partial(make_runner, '%s-%d' % (base, k), bare=bare)))
+
+    def submit(self, *args, **kw):
+        return self.pool.submit(self._dump, args, kw)
+
+    def _dump(self, args, kw):
+        runner = self.runners.get()
+        try:
+            return dump(runner(), *args, **kw)
+        finally:
+            self.runners.put(runner)
 
 
 def diff_summary(a, b):

@@ -17,7 +17,7 @@ REV (default HEAD) to those of the working tree. Prints per test file
 --max broken lines per test file (default 3000); --seed gives another selection.
 Exit 0: no differences, 1: differences, 2: a dump failed.
 """
-import collections, concurrent.futures as cf, fnmatch, os, queue, random, re, sys
+import fnmatch, os, random, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import stlib
 stlib.usage(__doc__)
@@ -96,20 +96,8 @@ def main():
     withs = stlib.auto_withs(pkg, [a[i + 1] for i, x in enumerate(a) if x == '--with'], a)
     name = os.path.basename(pkg)
     old = stlib.export_rev(pkg, rev, os.path.join(stlib.auto_runner('stress-src', pkg), name))
-    runners = {}
-    for side, src in (('old', old), ('new', pkg)):
-        runners[side] = queue.Queue()
-        for k in range(2):
-            runners[side].put(stlib.make_runner('%s-%d' % (stlib.auto_runner('stress-' + side, pkg), k), bare=withs + [src]))
-
-    def dump(side, *args, **kw):
-        r = runners[side].get()
-        try:
-            return stlib.dump(r, *args, **kw)
-        finally:
-            runners[side].put(r)
-
-    pool, work = cf.ThreadPoolExecutor(4), []
+    dumpers = [stlib.Dumper('stress-' + side, pkg, withs + [p]) for side, p in (('old', old), ('new', pkg))]
+    work = []
     for t in stlib.test_files(pkg):
         if not fnmatch.fnmatch(os.path.basename(t), opt('--tests', '*')):
             continue
@@ -121,8 +109,8 @@ def main():
         lines = broken_lines(text, end, limit, random.Random('%s %s' % (opt('--seed', '1'), os.path.basename(t))))
         if lines:
             body = '%s SYNTAX TEST "%s"\n%s\n' % (stlib.comment_token(text), syn, '\n'.join(lines))
-            work.append((t, sum(bool(re.search(r'\w', l)) for l in lines), [pool.submit(dump, s, syn, body, stlib.needs_space(text), ext=os.path.splitext(t)[1])
-                                         for s in ('old', 'new')]))
+            work.append((t, sum(bool(re.search(r'\w', l)) for l in lines),
+                         [d.submit(syn, body, stlib.needs_space(text), ext=os.path.splitext(t)[1]) for d in dumpers]))
     if not work:
         sys.exit('no usable code lines: see --end')
     worst = total = 0

@@ -9,10 +9,10 @@ change unless intended); --current dumps the working-tree test files instead. Re
 must print no changes. Runners: ~/.cache/st-syntax-tests/auto/dd-{old,new}-<package>.
 Test files whose assertions are all written `<token> ^` (MySQL `-- `) are dumped that way;
 --space-after-comment forces it for all files.
-Test files whose syntax exists on one side only (added, renamed) are skipped. Dumps run in parallel (two runners per side).
+Test files whose syntax exists on one side only (added, renamed) are skipped. Dumps run in parallel.
 Exit 0 when nothing changed, 1 on changes, 2 when a dump failed (timeout, load error).
 """
-import concurrent.futures as cf, fnmatch, os, queue, sys
+import fnmatch, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import stlib
 stlib.usage(__doc__)
@@ -26,24 +26,9 @@ rev, glob = opt('--rev', 'HEAD'), opt('--tests', '*')
 space = '--space-after-comment' in a
 name = os.path.basename(pkg)
 old = stlib.export_rev(pkg, rev, os.path.join(stlib.auto_runner('dd-src', pkg), name))
-runners = {'old': queue.Queue(), 'new': queue.Queue()}
-for side, src_pkg in (('old', old), ('new', pkg)):
-    base = stlib.auto_runner('dd-' + side, pkg)
-    for k in range(2):
-        runners[side].put(stlib.make_runner('%s-%d' % (base, k), bare=withs + [src_pkg]))
-
-
-def dump(side, *args, **kw):
-    r = runners[side].get()
-    try:
-        return stlib.dump(r, *args, **kw)
-    finally:
-        runners[side].put(r)
-
-
+dumpers = [stlib.Dumper('dd-' + side, pkg, withs + [p]) for side, p in (('old', old), ('new', pkg))]
 src = pkg if '--current' in a else old
 changed = 0
-pool = cf.ThreadPoolExecutor(4)
 work = []
 for t in stlib.test_files(src):
     if not fnmatch.fnmatch(os.path.basename(t), glob):
@@ -56,7 +41,7 @@ for t in stlib.test_files(src):
         print('%s: skipped, %s is not in the %s tree' % (os.path.basename(t), syn, ' and '.join(gone)))
         continue
     sp = space or stlib.needs_space(text)
-    work.append((t, [pool.submit(dump, side, syn, text, sp, ext=ext) for side in ('old', 'new')]))
+    work.append((t, [d.submit(syn, text, sp, ext=ext) for d in dumpers]))
 failed = False
 for t, futures in work:
     try:
