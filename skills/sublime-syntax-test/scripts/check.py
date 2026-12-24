@@ -9,7 +9,7 @@ All checks before a commit in one call, in parallel, each with a time limit:
               must be intended, refactorings show none
   mutations   mutate.py --diff REV with --jobs runners (default 2)
   red check   redcheck.py: added code lines without an assertion failing at REV
-  audits      tree_sort --check, tree_audit, prepend_audit and bnf_audit of the
+  audits      tree_sort --check, tree_audit, prepend_audit, bnf_audit and bailout_audit of the
               sublime-syntax-dev skill next to this one, `git diff --check`, long comment lines
               (over 100 columns, URLs excepted)
 
@@ -68,6 +68,8 @@ def audits():
         for kind in ('dup', 'undefined', 'mismatch', 'undocumented', 'style', 'nolink'):
             s, rc = script(os.path.join(DEV, 'bnf_audit.py'), *syn, '--list', kind)
             out += ['bnf_audit %s: %s' % (kind, l) for l in s.split('\n')[6:] if l.strip()]
+        s, rc = script(os.path.join(DEV, 'bailout_audit.py'), *syn)
+        out += ['bailout_audit: ' + l for l in s.split('\n') if l.strip()]
     else:
         out.append('sublime-syntax-dev skill not found: audits skipped')
     out += ['git: ' + l for l in stlib.git(pkg, 'diff', '--check', rev, check=False).split('\n')

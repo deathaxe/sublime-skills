@@ -48,9 +48,9 @@ References (read when needed):
 4. Work test-driven (TDD, `sublime-syntax-test`). Run the fast runner after
    each edit batch, the full runner before finishing, both through
    `runtests.py` (runners: `mkrunner.py`); audit touched syntaxes with
-   `prepend_audit.py`, `duprules.py`, `tree_audit.py`, `tree_sort.py
-   --check`, `bnf_audit.py` (`check.py` of `sublime-syntax-test` runs them all but
-   `duprules.py`, with the tests).
+   `prepend_audit.py`, `bailout_audit.py`, `duprules.py`, `tree_audit.py`,
+   `tree_sort.py --check`, `bnf_audit.py` (`check.py` of `sublime-syntax-test`
+   runs them all but `duprules.py`, with the tests).
 5. Report what changed, tests added or changed (with reasons), fast and full
    runner results, open items. No commits, pushes or PRs unless asked. Asked
    to commit fixes individually: one commit per fix with its syntax change,
@@ -139,6 +139,16 @@ References (read when needed):
   a context (`group-end`, …); a statement never extends past its terminator.
   Looping contexts bail out before the terminator, except those containing it
   (bodies, blocks, strings, comments).
+- **One-shot and branch contexts always bail out**: a context whose rules all end it
+  ends with `else-pop` (then it is a `maybe-<x>`) or a rule scoping anything else
+  invalid (`expect-<x>`); a branch context with `(?=\S)` + `fail: <branch point>`,
+  the last one with `else-pop`. Else it stays on the stack until its token shows
+  up anywhere later. That holds where the entry's lookahead guarantees the token,
+  too: embedding syntaxes inject rules, entries change. Push the `maybe-` form of
+  brackets, lists and separators (`maybe-group`), not the bare one. Without a
+  final bailout: strings, comments, names, groups, looping hosts and bodies, which
+  end by their own end or a shared bailout; a complementary lookahead
+  (`(?=\s*(?!\()\S)`) is one. `bailout_audit.py` finds the gaps.
 - **Bailouts are shared helpers**: every bailout (pop before a terminator,
   list separator, closing bracket, reserved word, next statement keyword) is a
   named context `pop-before-<what>` in the trailing prototypes section and is
@@ -291,6 +301,9 @@ assertion and mutation scripts live in the `sublime-syntax-test` skill.
   ctx@section-end:NAME ...` — move context blocks (pure reordering, checked).
 - `sectionsort.py [--check] <syntax> <prefix>...` — sort contiguous runs of
   sections `###[ <prefix><X> ]###` alphabetically (pure reordering).
+- `bailout_audit.py [--list oneshot|branch|maybe|unreachable] <syntax> ...` — one-shot,
+  branch and `maybe-` contexts without a final bailout, and contexts nothing reaches
+  (dead code).
 - `prepend_audit.py <syntax> ...` — `meta_prepend` contexts that begin with a
   catch-all and therefore shadow the base context (includes are resolved
   through the `extends` chain).
