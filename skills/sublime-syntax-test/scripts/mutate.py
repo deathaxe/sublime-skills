@@ -101,7 +101,7 @@ def selected(f, lines):
     return sorted(sel)
 
 
-# a bare `(?!)`, as whole pattern or alternative, matches in Sublime's engine
+# Sublime's engine matches a bare `(?!)` at the end of each line
 NEVER = '(?!x)x'
 
 def mutation(l, in_vars):

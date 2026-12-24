@@ -66,8 +66,9 @@ References (read when needed):
 ## YAML pitfalls
 
 - A never-matching pattern (the "empty" default of a variable meant for
-  overriding) is `(?!x)x`, never `(?!)`: Sublime's engine matches a bare `(?!)`
-  as whole pattern or alternative (`(?=a|(?!))` matches everywhere).
+  overriding) is `(?!x)x`, never `(?!)`: Sublime's engine matches a bare `(?!)`,
+  also as alternative (`(?=a|(?!))`), at the end of each line. Contexts are entered
+  or left at line breaks, which fixtures of a single line do not show.
 - Script edits: apply all replacements in memory, check that every anchor matched
   exactly once, write only if all matched (avoid half-applied edits). Beware
   heredoc/escaping layers when anchors contain backslashes.
