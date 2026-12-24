@@ -12,7 +12,7 @@ archive, linking and removing packages and running the tests go through WSL, so 
 links are Linux symlinks the runner can follow. Files the scripts write (copies, dumps,
 mutants) use plain Windows paths.
 """
-import collections, functools, json, os, re, shutil, subprocess, sys, tarfile, urllib.request
+import collections, functools, json, os, re, shutil, subprocess, sys, tarfile, threading, time, urllib.request
 
 CACHE = os.path.expanduser(os.environ.get('ST_SYNTAX_TESTS_CACHE', '~/.cache/st-syntax-tests'))
 TAR = os.path.expanduser(os.environ.get('ST_SYNTAX_TESTS_TAR', os.path.join(CACHE, 'st.tar.xz')))
@@ -200,7 +200,7 @@ def rm(p):
 
 
 _locks = {}
-_locks_guard = __import__('threading').Lock()
+_locks_guard = threading.Lock()
 
 
 def lock_runner(runner):
@@ -249,10 +249,11 @@ TIMEOUT = int(os.environ.get('ST_SYNTAX_TESTS_TIMEOUT', 120))  # seconds per att
 
 
 def run(runner, timeout=None, retries=1, first=None):
-    """Run the tests of a runner. The binary hangs sporadically (futex wait, or one thread
-    spinning): a run is stopped after `timeout` seconds and repeated `retries` times. `first`:
-    shorter limit of all attempts but the last, for runs known to be quick. The
-    result of a run that never finished has `timed_out` set: its output is incomplete."""
+    """Run the tests of a runner in one process. The binary hangs sporadically (futex wait, or
+    one thread spinning) or crashes: a run is stopped after `timeout` seconds and repeated
+    `retries` times. `first`: shorter limit of all attempts but the last, for runs known to be
+    quick. The result of a run that never finished has `timed_out` set: its output is
+    incomplete."""
     cmd, cwd = runner_cmd(runner)
     limit = timeout or TIMEOUT
     for left in range(retries, -1, -1):
@@ -260,49 +261,95 @@ def run(runner, timeout=None, retries=1, first=None):
         try:
             p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, encoding='utf-8',
                                errors='replace', timeout=timeout)
-            return Result(p.returncode, p.stdout + p.stderr)
+            if not _crashed(p.returncode) or not left:
+                return Result(p.returncode, p.stdout + p.stderr)
+            what = 'crashed'
         except subprocess.TimeoutExpired as e:
             out = (e.stdout or b'').decode(errors='replace') if isinstance(e.stdout, bytes) else (e.stdout or '')
-            print('syntax_tests stopped after %ds in %s%s' % (
-                round(timeout), os.path.basename(runner), ', trying again' if left else ''), file=sys.stderr, flush=True)
+            what = 'stopped after %ds' % round(timeout)
+        print('syntax_tests %s in %s%s' % (what, os.path.basename(runner), ', trying again' if left else ''),
+              file=sys.stderr, flush=True)
     return Result(-1, out, timed_out=True)
 
 
-def first_failure(runner, timeout=None, retries=1):
-    """'fail' as soon as one assertion fails (the rest of the run is skipped), 'load' on a
-    load error, 'ok' when all tests pass, 'crash' or 'timeout' when no attempt finished."""
-    import threading
+def _crashed(rc):
+    return rc < 0 or rc in (134, 139)  # by a signal, also as told by a shell or WSL
+
+
+def _stream(runner, timeout, stop=lambda line: None, quiet=None):
+    """Run the tests once, reading the output line by line: (exit code or None at a time
+    limit, output, {test: seconds}, verdict). The run ends as soon as `stop(line)` returns a
+    verdict. `quiet`: seconds without output (it tells each test it starts) meaning a hang;
+    before the first test, where most hangs happen, 3 are enough: loading takes 0.3."""
     cmd, cwd = runner_cmd(runner)
-    if not WINDOWS and shutil.which('stdbuf'):  # else the output arrives in one piece at the end
+    live = not WINDOWS and shutil.which('stdbuf')  # else the output arrives in one piece at the end
+    if live:
         cmd = ['stdbuf', '-oL'] + cmd
-    for left in range(retries, -1, -1):
-        p = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                             encoding='utf-8', errors='replace')
-        late = threading.Event()
-        timer = threading.Timer(timeout or TIMEOUT, lambda: (late.set(), p.kill()))
-        timer.start()
-        state, at_test = None, False
-        try:
-            for l in p.stdout:
-                if re.match(r'(error parsing lexer|Error loading syntax file|error: failed to load)', l):
-                    state = 'load'; break
-                if at_test and l.startswith('error: '):
-                    state = 'fail'; break
-                at_test = bool(re.match(r'\S*syntax_test_\S+:\d+:\d+$', l))
-            if state:
+    else:
+        quiet = None
+    lines, starts, verdict = [], [], None
+    t0 = time.time()
+    p = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                         encoding='utf-8', errors='replace')
+    late, over, seen = threading.Event(), threading.Event(), [time.monotonic()]
+
+    def watch(end=time.monotonic() + (timeout or TIMEOUT)):
+        while not over.wait(0.5):
+            now = time.monotonic()
+            if now > end or quiet and now > seen[0] + (quiet if starts else min(quiet, 3)):
+                late.set(); p.kill()
+                return
+
+    threading.Thread(target=watch, daemon=True).start()
+    try:
+        for l in p.stdout:
+            lines.append(l); seen[0] = time.monotonic()
+            if l.startswith('Running: '):
+                starts.append((time.time(), _test_name(l[9:].rstrip('\n'))))
+            verdict = stop(l)
+            if verdict:
                 p.kill()
-            p.wait()
-        finally:
-            timer.cancel(); p.stdout.close()
-        if state:
-            return state
-        if not late.is_set() and p.returncode == 0:
+                break
+        p.wait()
+    finally:
+        over.set(); p.stdout.close()
+    ends = [t for t, _ in starts[1:]] + [time.time()]
+    seconds = {name: end - t if live else (ends[-1] - t0) / len(starts) for (t, name), end in zip(starts, ends)}
+    return None if late.is_set() else p.returncode, ''.join(lines), seconds, verdict
+
+
+def first_failure(runner, timeout=None, retries=1, where=None, quiet=20):
+    """'fail' as soon as one assertion fails (the rest of the run is skipped), 'load' on a
+    load error, 'ok' when all tests pass, 'crash' or 'timeout' when no attempt finished.
+    `where`: a list getting the failing test file (`<package>/<path>`); `quiet`: as for
+    _stream(), the last attempt gets all the time."""
+    for left in range(retries, -1, -1):
+        at = None
+
+        def stop(l):
+            nonlocal at
+            if re.match(r'(error parsing lexer|Error loading syntax file|error: failed to load)', l):
+                return 'load'
+            if at and l.startswith('error: '):
+                return 'fail'
+            at = re.match(r'(.*syntax_test_.*):\d+:\d+$', l)
+
+        rc, _, _, verdict = _stream(runner, timeout, stop, quiet if left else None)
+        if verdict == 'fail' and where is not None:
+            where.append(_test_name(at[1]))
+        if verdict:
+            return verdict
+        if rc == 0:
             return 'ok'
         # an exit code without a recognized failure is neither a passed nor a failed test
-        verdict = 'timeout' if late.is_set() else 'crash'
+        verdict = 'timeout' if rc is None else 'crash'
         print('syntax_tests: %s in %s%s' % (verdict, os.path.basename(runner), ', trying again' if left else ''),
               file=sys.stderr, flush=True)
     return verdict
+
+
+def _test_name(path):
+    return path.replace('\\', '/').split('/Data/Packages/')[-1]
 
 
 def short_scopes(stack, base=True):
@@ -517,7 +564,7 @@ def dump(runner, syntax, text, space=False, timeout=None, ext='.txt'):
         open(os.path.join(d, 'syntax_test_tok' + ext), 'w').write('\n'.join(out) + '\n')
         # a clean dump takes seconds (2 MB: 6 s): do not wait long for a hung one, but give
         # the last attempt all the time
-        result = run(runner, timeout, retries=2, first=10 + 10 * len(text) / 1e6)
+        result = run(runner, timeout, retries=2, first=3 + 10 * len(text) / 1e6)
     finally:
         shutil.rmtree(d)
     r = result.out

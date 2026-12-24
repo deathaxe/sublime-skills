@@ -69,8 +69,8 @@ Runners:
   copies.
 
 Hangs: `syntax_tests` sporadically hangs (sleeping or at full CPU) and very rarely
-passes by mistake. The scripts stop a run after 120 s (env
-`ST_SYNTAX_TESTS_TIMEOUT`; dumps sooner), retry and report it (`TIMEOUT`, `FAILED, not
+passes by mistake. The scripts stop a run staying silent for long and retry it, the last
+time with a limit of 120 s (env `ST_SYNTAX_TESTS_TIMEOUT`), and report it (`TIMEOUT`, `FAILED, not
 compared`); such a result is no result, run it again. A hang repeating on the same
 input is a loop in the syntax. Never run the binary without a time limit.
 
