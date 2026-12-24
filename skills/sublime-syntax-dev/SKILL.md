@@ -149,6 +149,12 @@ References (read when needed):
   final bailout: strings, comments, names, groups, looping hosts and bodies, which
   end by their own end or a shared bailout; a complementary lookahead
   (`(?=\s*(?!\()\S)`) is one. `bailout_audit.py` finds the gaps.
+- **Entries without a token**: a lookahead rule which pushes and does not pop needs
+  a chain consuming something wherever it matches. If the chain can give up at once
+  (its name context pops before a reserved word), the rule matches again at the
+  same position, and loop protection skips a character: words split into `s` +
+  `elect`. Start the lookahead with the guard the chain uses; `stress.py`
+  (`sublime-syntax-test`) finds such words.
 - **Bailouts are shared helpers**: every bailout (pop before a terminator,
   list separator, closing bracket, reserved word, next statement keyword) is a
   named context `pop-before-<what>` in the trailing prototypes section and is

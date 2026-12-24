@@ -75,8 +75,8 @@ compared`); such a result is no result, run it again. A hang repeating on the sa
 input is a loop in the syntax. Never run the binary without a time limit.
 
 Verification: `check.py <package>` runs all of it in parallel (full runner, dump
-diff, mutation check, red check, audits of `sublime-syntax-dev`); use it before
-each commit. The single calls, for the steps between:
+diff, mutation check, red check, stress run, audits of `sublime-syntax-dev`); use it
+before each commit. The single calls, for the steps between:
 
 - Red check: `redcheck.py <package> [--rev HEAD]` runs the current tests
   against the syntaxes as of the revision and lists added code lines
@@ -103,6 +103,10 @@ each commit. The single calls, for the steps between:
   bailouts (every entry of the context is a lookahead at the token ending it).
   Contexts are compared by name, so sorting, moving or renaming them selects
   nothing.
+- Broken code: `stress.py <package>` breaks the statements of the test files (token
+  dropped, swapped, cut off, a stray one) and compares old and new scopes. Every
+  change recovers at least as well as before; words split by the new syntax only are
+  a loop (`sublime-syntax-dev`, Entries without a token).
 - Whole syntaxes take long (thousands of mutations): run `mutate.py --lines
   1-99999 --resume <log>` in the background on a copy of the package; it reports
   the remaining time and continues after an interruption.
@@ -236,6 +240,8 @@ skill. Everyday loop: `mkfix.py` → `runtests.py` → `check.py`.
   [--sub TEXT] [--delete] [--with DIR]... [--jobs N] [--resume LOG] [--verbose]` —
   mutation check (runs only tests that see the file, stops at the first failure),
   prints only UNCAUGHT lines and a summary.
+- `stress.py <package_dir> [--rev REV] [--seed N] [--tests GLOB] [--end REGEX]` — scope
+  changes on broken code lines, words split by loop protection.
 - `probe.py <package_dir> <syntax file> -e CODE... [--diff REV|DIR]` — scopes of
   ad-hoc code, one row per token, or only the differences to a revision or another
   copy (exploration only, never the source of assertions).

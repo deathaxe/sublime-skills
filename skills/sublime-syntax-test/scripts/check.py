@@ -9,6 +9,7 @@ All checks before a commit in one call, in parallel, each with a time limit:
               must be intended, refactorings show none
   mutations   mutate.py --diff REV with --jobs runners (default 2)
   red check   redcheck.py: added code lines without an assertion failing at REV
+  stress      stress.py: scope changes on broken statements since REV (recovery, split words)
   audits      tree_sort --check, tree_audit, prepend_audit, bnf_audit and bailout_audit of the
               sublime-syntax-dev skill next to this one, `git diff --check`, long comment lines
               (over 100 columns, URLs excepted)
@@ -16,7 +17,7 @@ All checks before a commit in one call, in parallel, each with a time limit:
 Prints a section per check, its findings only. A section longer than --dump-lines (default 30)
 is cut, its last line (the check's summary) is kept and the whole report is named. Exit 0 when tests, mutations and audits are
 clean, 1 on findings, 2 when a check did not finish. Scope changes and green new assertions
-are listed for review and do not fail.
+are listed for review and do not fail, nor do those on broken statements.
 Without a syntax file changed since REV only the tests and audits run.
 """
 import concurrent.futures as cf, glob, os, re, signal, subprocess, sys
@@ -97,13 +98,14 @@ tool = lambda n, *args: script(os.path.join(HERE, n), *args)
 checks = [('full', lambda: tool('runtests.py', full)),
           ('dump diff', lambda: tool('dumpdiff.py', pkg, '--rev', rev)),
           ('red check', lambda: tool('redcheck.py', pkg, '--rev', rev)),
+          ('stress', lambda: tool('stress.py', pkg, '--rev', rev)),
           ('audits', audits)]
 if '--no-mutate' not in a:
     checks.insert(2, ('mutations', lambda: tool('mutate.py', pkg, '--diff', rev, '--jobs', opt('--jobs', '2'))))
 SYNTAXES = ('--', '*.sublime-syntax')
 if not (stlib.git(pkg, 'diff', '--name-only', rev, *SYNTAXES).strip()
         or stlib.git(pkg, 'ls-files', '--others', '--exclude-standard', *SYNTAXES).strip()):
-    print('== no syntax changed since %s: dump diff, mutations and red check skipped' % rev)
+    print('== no syntax changed since %s: dump diff, mutations, red check and stress skipped' % rev)
     checks = [c for c in checks if c[0] in ('full', 'audits')]
 worst = 0
 report, cut = [], False
