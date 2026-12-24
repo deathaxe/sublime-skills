@@ -101,6 +101,9 @@ before each commit. The single calls, for the steps between:
   expanded, also in the syntaxes of other packages extending these. "equivalent" proves a
   refactoring of variables or notation within seconds, for patterns no fixture reaches, too. "No
   changes" of the dump diff with differences here means: no fixture covers the change.
+- Structure of new fixtures: `segfix.py <package> [--rev HEAD]` lists added code lines whose
+  structure metas are not asserted, `--write` completes them; after the intent assertions were
+  red, reviewed like all generated assertions.
 - Mutation check: `mutate.py <package>` mutates each syntax line changed
   since HEAD (`--lines`, `--context`, a regex select others) in a copy:
   patterns never match, scopes become a dummy, chain entries
@@ -259,6 +262,8 @@ skill. Everyday loop: `mkfix.py` → `runtests.py` → `check.py`.
   test files, old vs new syntaxes, grouped by kind of change.
 - `patdiff.py <package_dir> [--rev REV | --old DIR] [--max N]` — are all patterns
   equivalent to those of a revision or copy; lists differing ones with the variables at fault.
+- `segfix.py <package_dir> [--rev REV] [--tests GLOB] [--write] [--show N]` — new fixtures
+  without assertions of their structure metas; `--write` adds the segments.
 - `mutate.py <package_dir> [--diff REV | --lines A-B | --context RE | <regex>]
   [--sub TEXT] [--delete] [--with DIR]... [--jobs N] [--resume LOG] [--verbose]` —
   mutation check (runs only tests that see the file, stops at the first failure),
