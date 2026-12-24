@@ -8,18 +8,21 @@ time limit:
               `mkrunner.py --all`; missing: the package alone is tested and that is said)
   dump diff   dumpdiff.py: scope changes of existing fixtures since REV (default HEAD); each
               must be intended, refactorings show none
+  patterns    patdiff.py: are all patterns, with their variables, equivalent to those of REV
+              (number of differences only; run it to list them)
   mutations   mutate.py --diff REV (--jobs: runners, default one per core)
   red check   redcheck.py: added code lines without an assertion failing at REV
+  segments    segfix.py: new fixtures whose structure metas are not asserted (--write adds them)
   stress      stress.py: scope changes on broken statements since REV (recovery, split words)
-  audits      tree_sort --check, tree_audit, prepend_audit, bnf_audit and bailout_audit of the
-              sublime-syntax-dev skill next to this one, `git diff --check`, long comment lines
-              (over 100 columns, URLs excepted)
+  audits      tree_sort --check, tree_audit, prepend_audit, bnf_audit, bailout_audit and
+              varfmt (variables changed since REV) of the sublime-syntax-dev skill next to this
+              one, `git diff --check`, long comment lines (over 100 columns, URLs excepted)
 
 Prints a section per check, its findings only. A section longer than --dump-lines (default 30)
-is cut, its last line (the check's summary) is kept and the whole report is named. Exit 0 when tests, mutations and audits are
+is cut, its last line (the check's summary) is kept and the whole report is named. Exit 0 when tests, mutations, segments and audits are
 clean, 1 on findings, 2 when a check did not finish. Scope changes and green new assertions
 are listed for review and do not fail, nor do those on broken statements.
-Without a syntax file changed since REV only the tests and audits run.
+Without a syntax file changed since REV only the tests, segments and audits run.
 """
 import concurrent.futures as cf, glob, os, re, signal, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -33,6 +36,9 @@ pkg = os.path.abspath([x for i, x in enumerate(a) if not x.startswith('--') and 
 rev, limit = opt('--rev', 'HEAD'), int(opt('--dump-lines', 30))
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEV = os.path.join(HERE, '..', '..', 'sublime-syntax-dev', 'scripts')
+
+
+SYNTAXES = ('--', '*.sublime-syntax')
 
 
 def script(path, *args, seconds=600):
@@ -68,8 +74,14 @@ def audits():
         kinds = ('dup', 'undefined', 'mismatch', 'undocumented', 'style', 'nolink')
         calls = [('tree_sort.py', '--check'), ('tree_audit.py',), ('prepend_audit.py',), ('bailout_audit.py',)]
         calls += [('bnf_audit.py', '--list', k) for k in kinds]
-        with cf.ThreadPoolExecutor(len(calls)) as ex:
+        names = (stlib.git(pkg, 'diff', '--relative', '--name-only', '--diff-filter=d', rev, *SYNTAXES)
+                 + stlib.git(pkg, 'ls-files', '--others', '--exclude-standard', *SYNTAXES)).split('\n')
+        changed = [n for n in names if n]
+        with cf.ThreadPoolExecutor(len(calls) + 1) as ex:
+            notation = ex.submit(audit, 'varfmt.py', '--rev', rev, *changed) if changed else None
             (order, rc), *res = ex.map(lambda c: audit(c[0], *syn, *c[1:]), calls)
+        if notation:
+            out += ['varfmt: ' + l for l in notation.result()[0].split('\n') if l.strip()]
         if rc:
             out.append('tree_sort: ' + order.strip())
         tree, prepend, bailout, *bnf = [s.split('\n') for s, _ in res]
@@ -104,16 +116,17 @@ if not os.path.exists(os.path.join(full, 'syntax_tests')):
 tool = lambda n, *args: script(os.path.join(HERE, n), *args)
 checks = [('full', lambda: tool('runtests.py', full)),
           ('dump diff', lambda: tool('dumpdiff.py', pkg, '--rev', rev)),
+          ('patterns', lambda: tool('patdiff.py', pkg, '--rev', rev)),
           ('red check', lambda: tool('redcheck.py', pkg, '--rev', rev)),
+          ('segments', lambda: tool('segfix.py', pkg, '--rev', rev)),
           ('stress', lambda: tool('stress.py', pkg, '--rev', rev)),
           ('audits', audits)]
 if '--no-mutate' not in a:
     checks.insert(2, ('mutations', lambda: tool('mutate.py', pkg, '--diff', rev, *(['--jobs', opt('--jobs')] if '--jobs' in a else []))))
-SYNTAXES = ('--', '*.sublime-syntax')
 if not (stlib.git(pkg, 'diff', '--name-only', rev, *SYNTAXES).strip()
         or stlib.git(pkg, 'ls-files', '--others', '--exclude-standard', *SYNTAXES).strip()):
-    print('== no syntax changed since %s: dump diff, mutations, red check and stress skipped' % rev)
-    checks = [c for c in checks if c[0] in ('full', 'audits')]
+    print('== no syntax changed since %s: dump diff, patterns, mutations, red check and stress skipped' % rev)
+    checks = [c for c in checks if c[0] in ('full', 'segments', 'audits')]
 worst = 0
 report, cut = [], False
 with cf.ThreadPoolExecutor(len(checks)) as ex:  # their runs share the slots of the machine
@@ -125,8 +138,11 @@ with cf.ThreadPoolExecutor(len(checks)) as ex:  # their runs share the slots of 
             lines = [l for l in lines if not l.endswith(': no changes')] + ['no changes'] * (rc == 0)
         if name == 'mutations' and 'no lines selected' in out:
             rc = 0
+        if name == 'patterns':  # expected with changes of behaviour; what is not readable is said
+            lines, rc = [l for l in lines if l.startswith('ERROR')] * (rc == 2) + lines[-1:], rc and 1
         if name == 'full' and note:
             lines.insert(0, note.strip())
+        lines = lines or ['nothing found' if not rc else 'exit %s without output' % rc]
         print('== ' + name)
         report += ['== ' + name] + lines
         shown = lines
@@ -136,7 +152,7 @@ with cf.ThreadPoolExecutor(len(checks)) as ex:  # their runs share the slots of 
         print('\n'.join(l[:240] for l in shown))
         if rc is None or rc == 2 or rc < 0:
             worst = 2
-        elif rc and name in ('full', 'mutations', 'audits'):
+        elif rc and name in ('full', 'mutations', 'segments', 'audits'):
             worst = max(worst, 1)
 if cut:
     log = stlib.auto_runner('check', pkg) + '.log'

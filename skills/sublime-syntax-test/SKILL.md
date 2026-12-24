@@ -82,8 +82,8 @@ starts the binary through `stlib.run_tests()`, `run()`, `first_failure()` or a `
 which take the slots; never through `subprocess`.
 
 Verification: `check.py <package>` runs all of it in parallel (full runner, dump
-diff, mutation check, red check, stress run, audits of `sublime-syntax-dev`); use it
-before each commit. The single calls, for the steps between:
+diff, pattern diff, mutation check, red check, segments of new fixtures, stress run,
+audits of `sublime-syntax-dev`); use it before each commit. The single calls, for the steps between:
 
 - Red check: `redcheck.py <package> [--rev HEAD]` runs the current tests
   against the syntaxes as of the revision and lists added code lines
