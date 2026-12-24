@@ -10,7 +10,7 @@ if len(sys.argv) < 2 or sys.argv[1] in ('-h', '--help'):
 import yaml
 
 def load(path):
-    d = yaml.load(open(path), Loader=yaml.BaseLoader)
+    d = yaml.load(open(path), Loader=getattr(yaml, 'CBaseLoader', yaml.BaseLoader))
     out = collections.defaultdict(list)
     # syntaxes that only extend another one may have no contexts
     for ctx, rules in (d.get('contexts') or {}).items():

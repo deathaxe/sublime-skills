@@ -3,13 +3,16 @@
 
 Includes are resolved through the `extends` chain (relative to the syntax file).
 """
-import os, sys
+import functools, os, sys
 if len(sys.argv) < 2 or sys.argv[1] in ('-h', '--help'):
     print(__doc__.strip()); sys.exit(0)
 import yaml
 
+LOADER = getattr(yaml, 'CBaseLoader', yaml.BaseLoader)
+
+@functools.cache
 def load(path):
-    return yaml.load(open(path), Loader=yaml.BaseLoader) or {}
+    return yaml.load(open(path), Loader=LOADER) or {}
 
 def contexts(path):
     """contexts of a syntax merged with those of its base syntaxes"""
