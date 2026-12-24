@@ -30,6 +30,7 @@ import yaml
 
 LOADER = getattr(yaml, 'CBaseLoader', yaml.BaseLoader)
 CATCH = {r'(?=\S)', '', '(?=.)', '.', r'\S', r'(?=[\s\S])'}
+OPTIONAL = re.compile(r'^(?:[^()|]|\((?:[^()])*\))*\|\(\?=\\S\)$')  # \bto\b|(?=\S): a token or anything else
 COMPLEMENT = re.compile(r'^\(\?=.*\(\?!.*\\S\)$', re.S)  # (?=\s*(?!\()\S): all but the matches
 SHARED = re.compile(r'pop-(?:before|at|on)-')
 _models, _checkouts = {}, {}
@@ -124,7 +125,7 @@ def ends(rule):
 
 
 def catch_all(rules):
-    return next((r for r in rules if ends(r) and (r['match'] in CATCH or COMPLEMENT.match(r['match']))), None)
+    return next((r for r in rules if ends(r) and (r['match'] in CATCH or OPTIONAL.match(r['match']) or COMPLEMENT.match(r['match']))), None)
 
 
 def is_text(ctxs, name):
