@@ -34,6 +34,9 @@ derived syntaxes) runs red, green, clean up:
 
 ## Testing
 
+Scratch scripts, their output and copies of the package stay outside of it; `git status`
+shows strays (`awk '… > 79'` without parentheses writes a file).
+
 Keep tool output small, it is what a run costs: read test runs through
 `runtests.py`, never raw `./syntax_tests` output; explore with `probe.py`;
 let `mkfix.py --into` insert fixtures instead of printing them; don't `cat`
@@ -123,6 +126,8 @@ audits of `sublime-syntax-dev`); use it before each commit. The single calls, fo
   Contexts are compared by name, so sorting, moving or renaming them selects
   nothing; variables by meaning, so another notation selects nothing and every word added to a
   list is checked on its own.
+- Probes of the engine or a pattern also cover line ends, empty lines, trailing blanks and
+  constructs spanning lines: matches at a line break do not show within a line.
 - Broken code: `stress.py <package>` breaks the statements of the test files (token
   dropped, swapped, cut off, a stray one) and compares old and new scopes. Every
   change recovers at least as well as before; words split by the new syntax only are
