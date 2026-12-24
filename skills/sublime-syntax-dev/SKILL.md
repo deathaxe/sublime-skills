@@ -252,10 +252,11 @@ References (read when needed):
 - A generic operator context that pops after one operator (e.g. `maybe-operator`)
   can swallow the first word of a multi-word predicate defined elsewhere; let it
   pop on a lookahead for that predicate.
-- **Token lists in variables**: move keyword alternations (3+ alternatives) out
-  of patterns into variables named after their content (notation: Variables). Variables are
-  inherited, so a dialect variable with a base variable's name *replaces* it
-  for every base pattern — keep names unique unless an override is intended.
+- **Token lists in variables**: move keyword alternations which are used repeatedly,
+  overridden by derived syntaxes or exceed column 79 of their rule out of patterns into
+  variables named after their content (notation: Variables); a list used once which fits
+  stays inline. Variables are inherited, so a dialect variable with a base variable's name
+  *replaces* it for every base pattern — keep names unique unless an override is intended.
   Before removing words from a variable (to match them elsewhere with another
   scope), grep every use: the same list often feeds lookaheads of other
   rules, which then stop matching.
