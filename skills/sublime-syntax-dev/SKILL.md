@@ -49,8 +49,8 @@ References (read when needed):
    each edit batch, the full runner before finishing, both through
    `runtests.py` (runners: `mkrunner.py`); audit touched syntaxes with
    `prepend_audit.py`, `bailout_audit.py`, `duprules.py`, `tree_audit.py`,
-   `tree_sort.py --check`, `bnf_audit.py`, `varfmt.py` (`check.py` of `sublime-syntax-test`
-   runs them all but `duprules.py`, with the tests).
+   `tree_sort.py --check`, `bnf_audit.py`, `varfmt.py`, `wordsort.py`
+   (`check.py` of `sublime-syntax-test` runs them all but `duprules.py`, with the tests).
 5. Report what changed, tests added or changed (with reasons), fast and full
    runner results, open items. No commits, pushes or PRs unless asked. Asked
    to commit fixes individually: one commit per fix with its syntax change,
@@ -279,6 +279,10 @@ References (read when needed):
   `| `, two blanks deeper per nested group; the alternatives of inner groups are padded, too,
   optional parts without alternatives stay compact. The `i` flag belongs to the outermost
   group. A comment within the list starts a new line.
+- **Word lists are sorted** alphabetically, in rules and variables (`wordsort.py`), each part
+  below a comment on its own. The order decides where an alternative is the beginning of
+  another one and the pattern may go on behind it: `double\s+precision` stays before `double`,
+  `integer` before `int` unless a word boundary follows.
 - **Anything else** stays inline and compact: empty and simple patterns, single
   `{{variables}}`, quoted characters. A block only if the line exceeds 100 columns.
 - **A variable is text**, pasted into the patterns: group alternatives (`a|b` turns
@@ -378,6 +382,10 @@ assertion and mutation scripts live in the `sublime-syntax-test` skill.
 - `varfmt.py [--write] [--rev REV] [--width N] [--max N] <syntax> ...` — notation of the
   variables (Variables), ungrouped ones which split patterns using them, bare `(?!)`, empty
   alternatives; `--rev`: only variables changed since. Knows the syntaxes extending the file.
+- `wordsort.py [--write] [--rev REV] [--list] <syntax> ...` — alphabetical order of the word
+  lists in variables and `match` patterns; keeps the order where it decides (it knows what
+  follows a list in all patterns using it, those of derived syntaxes included). `--list`: the
+  lists which could not be sorted fully. Blocks (`match: |-`) are reported only.
 - `rxlib.py` — import API for patterns: `alternatives()`, `groups()`, `expand()` (variables),
   `tree()` (normalized, equal for equivalent notations), `same()`.
 - `bnf_audit.py <base syntax> <dialect>... [--list dup|undefined|mismatch|undocumented|style|nolink]`
