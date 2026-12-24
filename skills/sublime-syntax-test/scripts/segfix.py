@@ -4,7 +4,7 @@
 Structure segments of new fixtures: finds the code lines added since REV (default HEAD) whose
 structure metas are not asserted completely, in all changed test files. Structure is every
 `meta.*` scope (statements, clauses, groups, function calls, strings, interpolations, embedded
-code, tags, ...) but those of single tokens (names, aliases, numbers, paths, `set`, `mapping`, ...).
+code, tags, brackets, sets, mappings, ...) but those of single tokens (names, aliases, numbers, ...).
 
 Without --write it lists these lines with the metas missing, exit 1 if there are any.
 --write gives them one segment per run of columns with the same metas, negatives for those of
@@ -19,7 +19,7 @@ import collections, fnmatch, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mkfix, stlib
 
-TOKEN = re.compile(r'^meta\.(?:[\w-]+-name|alias|number|filepath|json-accessor|set|generic|mapping|label)(?:\.|$)')
+TOKEN = re.compile(r'^meta\.(?:[\w-]+-name|alias|number|filepath|json-accessor|generic|label)(?:\.|$)')
 FAMILY = re.compile(r'^meta\.(?:string|interpolation|embedded|tag)(?=\.|$)')  # one negative for all kinds
 
 
