@@ -7,7 +7,7 @@ intend (from the specification), the script counts the columns, orders and merge
 assertions, and inserts the fixtures into the test file (one empty line around each).
 Without --into the fixtures are printed. --comment: the comment token (default: from the
 test file header, else `--`); --space: the comment token needs a following space (MySQL
-`-- `: assertions are written `-- ^`).
+`-- `: assertions are written `-- ^`; default with --into: as the test file writes them).
 
 Placement: --section TITLE confines the insertion to the test section titled TITLE (its
 `<comment> TITLE` line between two rule lines; matched case-insensitively, whole title);
@@ -36,12 +36,13 @@ Spec (one directive per line; every other non-empty line is a code line, verbati
   %raw <text>                 a literal line (hand-made assertion)
   %blank                      an empty line inside a fixture
 
-<ref>: a word, matched whole (`v` does not match inside `VIEW` or `dbo.v`); `word#n` its
-n-th occurrence; an int column; `"10"` the literal word 10; `$` the last column; `eol`
-the newline column (assert what follows a construct ending at the line end). Prefer references to counted columns,
-punctuation included: `(`, `)#2`, `;`, `(#2..)#2`. A segment without `..` runs up to the next one,
-the space after a `)` included. A segment or token starting at column
-0 is asserted from the first assertable column. Example:
+<ref>: a word, matched whole (`v` does not match inside `VIEW`, nor in `dbo.v` unless there
+is no other: `u`, `v` name the parts of `u.v`); `word#n` its n-th occurrence; an int column;
+`"10"` the literal word 10; `$` the last column; `eol` the newline column (assert what
+follows a construct ending at the line end). Prefer references to counted columns,
+punctuation included: `(`, `)#2`, `;`, `(#2..)#2`. A segment without `..` runs up to the
+next one, the space after a `)` included. A segment or token starting at column 0 is
+asserted from the first assertable column. Example:
 
   %bnf if <expression> then <statement> end
   if a then print a; end;
@@ -53,12 +54,15 @@ the space after a `)` included. A segment or token starting at column
   %tok then keyword.control.conditional.then.toy
   %tok end keyword.control.conditional.end.toy
 
-Assertion order per code line: `<-`, segments, tokens, each by start column (longer
-first); identical ranges of segments, and of tokens, are merged (positives in order,
-negatives appended) unless --no-merge; a segment and a token never share a `^` line. Import API (older scripts): fixture(bnf, line, col0, segments, tokens,
-mysql=False, comment='--') with segments [(ref, ref, sel)] and tokens [(ref, sel)].
+Assertion order per code line: `<-`, segments, tokens, each by start column (longer first);
+identical ranges of segments, and of tokens, are merged (positives in order, negatives
+appended) unless --no-merge; a segment and a token never share a `^` line. Import API (older
+scripts): fixture(bnf, line, col0, segments, tokens, mysql=False, comment='--') with
+segments [(ref, ref, sel)] and tokens [(ref, sel)].
 """
 import os, re, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import stlib
 
 
 def find(line, ref):
@@ -75,11 +79,13 @@ def find(line, ref):
     if len(word) > 2 and word[0] == word[-1] == '"':  # quoted: a literal word, e.g. "10"
         word = word[1:-1]
     pat = re.escape(word)
-    if word[:1].isalnum():
-        pat = r'(?<![\w.])' + pat
     if word[-1:].isalnum():
         pat = pat + r'(?!\w)'
-    found = list(re.finditer(pat, line))
+    # a part behind a dot only if the word does not occur often enough on its own
+    for before in (r'(?<![\w.])', r'(?<!\w)') if word[:1].isalnum() else ('',):
+        found = list(re.finditer(before + pat, line))
+        if len(found) >= n:
+            break
     if len(found) < n:
         raise ValueError('%r not found %d times in %r' % (word, n, line))
     return found[n - 1].start(), found[n - 1].end()
@@ -291,7 +297,8 @@ def main():
     text = open(into).read() if into else None
     comment = opt('--comment') or (re.match(r'^(\S+)\s+SYNTAX TEST', text).group(1) if text else '--')
     titles = []
-    fx = build(spec, comment, '--space' in a, '--no-merge' not in a, titles)
+    space = '--space' in a or bool(text) and stlib.needs_space(text)
+    fx = build(spec, comment, space, '--no-merge' not in a, titles)
     if not into:
         print('\n\n'.join('\n'.join(f) for f in fx))
         return
