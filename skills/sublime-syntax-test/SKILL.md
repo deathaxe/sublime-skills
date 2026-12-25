@@ -187,13 +187,15 @@ audits of `sublime-syntax-dev`); use it before each commit. The single calls, fo
 - Renaming a scope across many rules (a new scope family, a keyword class):
   1. inventory: `dumpgrep.py` (e.g. `--opens meta.statement.` for the
      keywords opening statements, `--word`/`--scope` for look-alikes);
-  2. edit the rules (by line number, asserting each old line first);
-  3. run fast and full runner, `assertfix.py --dry-run` to review the (word,
-     old, new) inventory, then `assertfix.py` to rewrite the failing
-     assertions in all packages (embedders included) and fix the SKIP lines
-     by hand; rerun until green;
+  2. known names: `assertfix.py <package> --rename OLD=NEW [--drop PARENT]` rewrites the
+     assertions, negatives included, before the rules (red), embedders' packages likewise;
+     else edit the rules first (by line number, asserting each old line), run the full runner
+     and let `assertfix.py --to` (`--dry-run`: inventory) rewrite the failing assertions of
+     all packages; it leaves negatives alone. Fix the SKIP lines by hand; rerun until green;
+  3. `assertlint.py --rev HEAD`: no negative names the old scope;
   4. red check (every rewritten line fails against HEAD), dump diff (only the
-     renamed tokens change), mutation check with a dummy scope.
+     renamed tokens change), mutation check with `--callers --base HEAD`: a scope merged with
+     another one no longer tells their contexts apart.
 
 ## Syntax test files
 
@@ -342,3 +344,5 @@ skill. Everyday loop: `mkfix.py` → `runtests.py` → `check.py`.
 - `assertfix.py <runner output> <runner Data/Packages> <Packages dir> --to
   <re> [--dry-run]` — rewrite failing assertions to the one actual scope
   matching `--to` (mechanical renames); SKIP lines need a manual look.
+- `assertfix.py <package_dir | test file>... --rename OLD=NEW [--rename ...] [--drop SCOPE]
+  [--dry-run]` — rename scopes in all assertions, negatives included, without a test run.
