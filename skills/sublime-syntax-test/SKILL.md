@@ -115,8 +115,8 @@ audits of `sublime-syntax-dev`); use it before each commit. The single calls, fo
   since HEAD (`--lines`, `--context`, a regex select others) in a copy:
   patterns never match, scopes become a dummy, chain entries
   `immediately-pop`, `set` a plain pop, `meta_include_prototype` turns on,
-  other lines are deleted. Every mutation must fail a test (`UNCAUGHT`: add
-  a fixture, or the rule is redundant and goes; load errors do not count).
+  other lines are deleted (`push:` with the block below it). Every mutation must fail a test
+  (`UNCAUGHT`: add a fixture, or the rule is redundant and goes; load errors do not count).
   Which of both: copy the package to another folder of the same name, remove the
   rule there and compare edge cases with `probe.py <package> <syntax> -e CODE
   --diff <copy>`. Drop several uncaught lines one after the other, comparing after each:
@@ -128,6 +128,13 @@ audits of `sublime-syntax-dev`); use it before each commit. The single calls, fo
   Contexts are compared by name, so sorting, moving or renaming them selects
   nothing; variables by meaning, so another notation selects nothing and every word added to a
   list is checked on its own.
+  An uncaught rule may also be wrong instead of untested: probe valid code with and without it
+  before writing a fixture (seen: a table alias expected behind a column option, `NOT` of `NOT
+  NULL` became one).
+- Lines you did not change lose their tests, too, once a changed context gives the same scopes
+  as another one: `--callers` adds the lines referring to changed contexts, `--base REV` lists
+  what was uncaught at REV already as `before`. Close such a gap with code both contexts
+  take differently (a qualifier, a quoted name, the form without `AS`), not with a weaker negative.
 - Probes of the engine or a pattern also cover line ends, empty lines, trailing blanks and
   constructs spanning lines: matches at a line break do not show within a line.
 - Broken code: `stress.py <package>` breaks the statements of the test files (token
@@ -279,8 +286,8 @@ skill. Everyday loop: `mkfix.py` → `runtests.py` → `check.py`.
   all) fixtures without complete segments of their structure metas, or with token scopes in
   them; `--write` rewrites them.
 - `histcheck.py <package_dir> <REV>..<REV>` — tests of every commit of a range.
-- `mutate.py <package_dir> [--diff REV | --lines A-B | --context RE | <regex>]
-  [--sub TEXT] [--delete] [--with DIR]... [--jobs N] [--resume LOG] [--verbose]` —
+- `mutate.py <package_dir> [--diff REV [--callers [N]] | --lines A-B | --context RE | <regex>]
+  [--base REV] [--sub TEXT] [--delete] [--with DIR]... [--jobs N] [--resume LOG] [--verbose]` —
   mutation check (runs only tests that see the file, stops at the first failure),
   prints only UNCAUGHT lines and a summary.
 - `stress.py <package_dir> [--rev REV] [--seed N] [--tests GLOB] [--end REGEX]` — scope
