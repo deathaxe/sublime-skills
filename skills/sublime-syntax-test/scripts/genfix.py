@@ -2,19 +2,20 @@
 """genfix.py <dump.json> <first fixture line index> <n lines> [--comment TOK] [--space-after-comment]
 
 Assertion groups (uniform-meta segments, then tokens) for fixture lines of a fulldump.py
-dump, on stdout. --comment: the test file's comment token (default `--`);
---space-after-comment (alias --mysql): assertions are written `<tok> ^`. Generated
-assertions lock in current behaviour: review every scope before inserting them.
+dump, on stdout. --comment: another comment token than that of the test file;
+--space-after-comment (alias --mysql): assertions are written `<tok> ^` (found by its
+assertions, the option forces it). Generated assertions lock in current behaviour: review
+every scope before inserting them.
 """
 import json, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import stlib
 stlib.usage(__doc__, 3)
 argv = sys.argv[1:]
-TOK = argv[argv.index('--comment') + 1] if '--comment' in argv else '--'
 pos = [x for k, x in enumerate(argv) if not x.startswith('--') and (k == 0 or argv[k - 1] != '--comment')]
 d = json.load(open(pos[0])); first = int(pos[1]); n = int(pos[2])
-mysql = '--mysql' in argv or '--space-after-comment' in argv
+TOK = argv[argv.index('--comment') + 1] if '--comment' in argv else stlib.comment_token(d['lines'][0])
+mysql = '--mysql' in argv or '--space-after-comment' in argv or stlib.needs_space('\n'.join(d['lines']))
 # structure metas (statements, clauses, functions, blocks, groups, calls, tables, strings,
 # interpolations, embedded code, tags, brackets, sequences, mappings, sets) go into segment
 # assertions, not into token assertions

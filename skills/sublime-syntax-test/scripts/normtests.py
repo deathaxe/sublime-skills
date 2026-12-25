@@ -8,8 +8,8 @@ Groups: meta.statement (incl. negatives), meta.clause, tokens; each sorted by st
 positive + negative-only selectors, and meta.statement/meta.clause chains (ordered by the
 real scope stack from the dump). Requires the dump for stack-ordered merges.
 --segments writes statement assertions as uniform-meta segments (rewrites every group).
---space-after-comment (alias --mysql): assertions are written `<tok> ^`. The comment token
-comes from the test file header.
+--space-after-comment (alias --mysql): assertions are written `<tok> ^`
+(found by its assertions, the option forces it). The comment token comes from the test file header.
 """
 import json, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -18,8 +18,8 @@ stlib.usage(__doc__)
 args = [a for a in sys.argv[1:] if not a.startswith('--')]
 WRITE = '--write' in sys.argv
 SEGMENTS = '--segments' in sys.argv
-MYSQL = '--mysql' in sys.argv or '--space-after-comment' in sys.argv
 tf = args[0]
+MYSQL = '--mysql' in sys.argv or '--space-after-comment' in sys.argv or stlib.needs_space(open(tf).read())
 dump = json.load(open(args[1])) if len(args) > 1 else None
 L = open(tf).read().split('\n')
 TOK = stlib.comment_token(L[0])

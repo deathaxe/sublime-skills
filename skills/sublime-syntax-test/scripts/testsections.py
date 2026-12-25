@@ -4,7 +4,8 @@
 SQL test files only (`--` comments, SQL object names). <syntax> is the path used in the
 test header, or a bare name like "MySQL" for Packages/SQL/<name>.sublime-syntax; the
 original dump comes from fulldump.py; env SYNTAX_TESTS_RUNNER names the runner folder.
---space-after-comment (alias --mysql): assertions are written `-- ^`.
+--space-after-comment (alias --mysql): assertions are written `-- ^`
+(found by its assertions, the option forces it).
 
 Reorganize a syntax test file into statement sections (alphabetical), keeping
 every fixture block whose scopes depend on its predecessor together with it.
@@ -166,8 +167,9 @@ def dump(path, syntax, outp, mysql):
 
 def main():
     tf, syntax, odump, outf = (os.path.abspath(a) if i != 1 else a for i, a in enumerate(sys.argv[1:5]))
-    mysql = '--mysql' in sys.argv or '--space-after-comment' in sys.argv
     lines = open(tf).read().split('\n')
+    mysql = ('--mysql' in sys.argv or '--space-after-comment' in sys.argv
+             or stlib.needs_space('\n'.join(lines)))
     while lines and not lines[-1].strip():
         lines.pop()
     orig = json.load(open(odump))['tokens']

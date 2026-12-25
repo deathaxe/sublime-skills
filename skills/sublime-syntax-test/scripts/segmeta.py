@@ -28,11 +28,11 @@ stlib.usage(__doc__, 2)
 argv = sys.argv[1:]
 WRITE = '--write' in argv
 MOVE = '--move' in argv
-MYSQL = '--mysql' in argv or '--space-after-comment' in argv
 metas_arg = argv[argv.index('--metas') + 1]
 args = [a for k, a in enumerate(argv) if not a.startswith('--') and argv[k - 1] != '--metas']
 tf, dp = args
 L = open(tf).read().split('\n')
+MYSQL = '--mysql' in argv or '--space-after-comment' in argv or stlib.needs_space('\n'.join(L))
 D = json.load(open(dp))
 assert D['lines'] == L, 'dump does not match the test file (re-dump after editing it)'
 OBJ = set(metas_arg.split(','))

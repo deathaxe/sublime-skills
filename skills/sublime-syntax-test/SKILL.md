@@ -197,7 +197,8 @@ audits of `sublime-syntax-dev`); use it before each commit. The single calls, fo
   definition|reference|none` symbol tests (all symbols checked unless
   `partial-symbols`). Selectors may contain negatives: `string - comment`.
 - If comment token needs trailing whitespace (MySQL `-- `), write assertions
-  as `-- ^`; `--^` is highlighted as code and changes the fixture.
+  as `-- ^`; `--^` is highlighted as code and changes the fixture (the scripts find the form
+  used by a file themselves).
 - If present, `<end-comment>` finalizes each assertion line.
 - One empty line between fixtures. Never insert assertion lines inside
   multi-line strings, block comments or embedded code blocks (they become part

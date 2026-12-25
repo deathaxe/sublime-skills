@@ -3,8 +3,9 @@
 
 Coverage of meta scopes in segment assertions:
 - lists fixture columns that carry one of the metas but no positive assertion naming it
-  (comment tokens and unassertable columns are skipped: column 1, and 2 with `--space-after-comment`,
-  i.e. a comment token needing a trailing space);
+  (comment tokens and unassertable columns are skipped: column 1, and 2 with
+  `--space-after-comment`, i.e. a comment token needing a trailing space; found by the
+  assertions, the option forces it);
 - lists stacked duplicates of a meta (`meta.x meta.x`, or two of the given metas nested
   where none should be): positive assertions pass on them, pin the fix with a negative
   `- meta.x meta.x`;
@@ -19,12 +20,12 @@ import stlib
 stlib.usage(__doc__, 2)
 
 argv = sys.argv[1:]
-MYSQL = '--mysql' in argv or '--space-after-comment' in argv
 FILL, WRITE = '--fill' in argv, '--write' in argv
 metas_arg = argv[argv.index('--metas') + 1]
 args = [a for k, a in enumerate(argv) if not a.startswith('--') and argv[k - 1] != '--metas']
 tf, dp = args
 L = open(tf).read().split('\n')
+MYSQL = '--mysql' in argv or '--space-after-comment' in argv or stlib.needs_space('\n'.join(L))
 D = json.load(open(dp))
 assert D['lines'] == L, 'dump does not match the test file (re-dump after editing it)'
 OBJ = set(metas_arg.split(','))
