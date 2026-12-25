@@ -74,9 +74,13 @@ def parse(fn):
             d = model[name]['depth']
             c['refs'].update(r for r in model[name]['refs']
                              if r in model and model[r]['depth'] >= d)
+    depth, cur = 0, tree_sort.Syntax(fn)
+    while cur.extends and tree_sort.resolve(cur.fn, cur.extends):
+        depth, cur = depth + 1, tree_sort.Syntax(tree_sort.resolve(cur.fn, cur.extends))
     for name, c in ctxs.items():
         c['refs'] &= set(ctxs)
         c['refs'].discard(name)
+        c['inherited'] = name in model and model[name]['depth'] < depth
     return ctxs, sections
 
 for fn in sys.argv[1:]:
@@ -103,8 +107,8 @@ for fn in sys.argv[1:]:
         ps = parents[n]
         if not ps or n in ('main', 'prototype'):
             continue
-        # extensions of inherited contexts have their parents in the base syntax
-        if any(re.match(r'\s+- meta_(?:prepend|append):', l) for l in c['body']):
+        # extensions and overrides of inherited contexts have their parents in the base syntax
+        if c['inherited'] or any(re.match(r'\s+- meta_(?:prepend|append):', l) for l in c['body']):
             continue
         same = [p for p in ps if ctxs[p]['sec'] == c['sec']]
         if len(same) == len(ps) and all(ctxs[p]['pos'] > c['pos'] for p in ps):
