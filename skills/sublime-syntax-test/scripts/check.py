@@ -12,7 +12,7 @@ time limit:
               (number of differences only; run it to list them)
   mutations   mutate.py --diff REV (--jobs: runners, default one per core)
   red check   redcheck.py: added code lines without an assertion failing at REV
-  segments    segfix.py: new fixtures whose structure metas are not asserted (--write adds them)
+  segments    segfix.py: new fixtures without complete segments of structure metas (--write adds them)
   stress      stress.py: scope changes on broken statements since REV (recovery, split words)
   audits      tree_sort --check, tree_audit, prepend_audit, bnf_audit, bailout_audit, varfmt
               and wordsort (lines changed since REV) of the sublime-syntax-dev skill next to this

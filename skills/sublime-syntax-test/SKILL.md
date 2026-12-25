@@ -105,8 +105,10 @@ audits of `sublime-syntax-dev`); use it before each commit. The single calls, fo
   refactoring of variables or notation within seconds, for patterns no fixture reaches, too. "No
   changes" of the dump diff with differences here means: no fixture covers the change.
 - Structure of new fixtures: `segfix.py <package> [--rev HEAD]` lists added code lines whose
-  structure metas are not asserted, `--write` completes them; after the intent assertions were
-  red, reviewed like all generated assertions.
+  structure metas are not asserted by complete segments of their own, `--write` rewrites them;
+  after the intent assertions were red, reviewed like all generated assertions. `--all` checks
+  every fixture of the package; there it leaves code lines without assertions directly above
+  another one alone: assertion lines are comments, one in between may change what is tested.
 - Series of commits split from one verified tree: `histcheck.py <package> REV..REV` tests
   each of them on its own; only the last one equals the verified tree.
 - Mutation check: `mutate.py <package>` mutates each syntax line changed
@@ -211,8 +213,10 @@ audits of `sublime-syntax-dev`); use it before each commit. The single calls, fo
 - Order inside an assertion group: statement metas, then clause metas, then
   tokens; each sorted by start column (`<-` first), longer ranges first on ties.
   Merge identical ranges (meta chains in scope-stack order, verified against a
-  dump; negatives appended to positives); a column-0 segment and token
-  assertion share one `<-` line.
+  dump; negatives appended to positives), but never a segment with a token: `^` lines
+  assert either structure metas (`meta.x - meta.y`) or token scopes, also in negatives and
+  if both cover the same columns (`^ - meta.statement`, `^ punctuation.terminator`). Only
+  `<-` lines may cover both.
 - Segment-style meta assertions: one line per run of columns with a uniform
   meta stack (statement/clause, expression, group, function-call, string,
   interpolation, embedded, tag, brackets, set, ... scopes, metas between nested statements, metas
@@ -235,8 +239,7 @@ audits of `sublime-syntax-dev`); use it before each commit. The single calls, fo
   A boundary after a construct ending mid-line covers the rest of the line
   (`^^^^ - meta.clause.with`). Generate segments from a scope dump; make the
   generator idempotent (derived "between" metas must not count as explicitly
-  requested on the next run) and keep token scopes combined into meta lines
-  (split them off before rebuilding). `normtests.py --segments` rewrites every
+  requested on the next run) and keep token scopes out of the segments. `normtests.py --segments` rewrites every
   group and churns hand-maintained files; to add one meta to existing segments
   use the targeted `segmeta.py`, to take metas out of token lines its `--move`.
 - Negatives match by prefix: `- meta.function` fails on `meta.function.body`.
@@ -271,8 +274,9 @@ skill. Everyday loop: `mkfix.py` → `runtests.py` → `check.py`.
   test files, old vs new syntaxes, grouped by kind of change.
 - `patdiff.py <package_dir> [--rev REV | --old DIR] [--max N]` — are all patterns
   equivalent to those of a revision or copy; lists differing ones with the variables at fault.
-- `segfix.py <package_dir> [--rev REV] [--tests GLOB] [--write] [--show N]` — new fixtures
-  without assertions of their structure metas; `--write` adds the segments.
+- `segfix.py <package_dir> [--rev REV | --all] [--tests GLOB] [--write] [--show N]` — new (or
+  all) fixtures without complete segments of their structure metas, or with token scopes in
+  them; `--write` rewrites them.
 - `histcheck.py <package_dir> <REV>..<REV>` — tests of every commit of a range.
 - `mutate.py <package_dir> [--diff REV | --lines A-B | --context RE | <regex>]
   [--sub TEXT] [--delete] [--with DIR]... [--jobs N] [--resume LOG] [--verbose]` —

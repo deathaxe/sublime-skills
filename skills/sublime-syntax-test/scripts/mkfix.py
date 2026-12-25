@@ -54,8 +54,8 @@ the space after a `)` included. A segment or token starting at column
   %tok end keyword.control.conditional.end.toy
 
 Assertion order per code line: `<-`, segments, tokens, each by start column (longer
-first); identical ranges are merged (positives in order, negatives appended) unless
---no-merge. Import API (older scripts): fixture(bnf, line, col0, segments, tokens,
+first); identical ranges of segments, and of tokens, are merged (positives in order,
+negatives appended) unless --no-merge; a segment and a token never share a `^` line. Import API (older scripts): fixture(bnf, line, col0, segments, tokens,
 mysql=False, comment='--') with segments [(ref, ref, sel)] and tokens [(ref, sel)].
 """
 import os, re, sys
@@ -121,10 +121,10 @@ def assertions(line, col0, segs, toks, comment='--', space=False, merge=True, ra
     if merge:
         grouped, order = {}, []
         for g, a, b, sel in items:
-            if (a, b) not in grouped:
-                grouped[(a, b)] = [g, []]; order.append((a, b))
-            grouped[(a, b)][1].append(sel)
-        items = [(grouped[k][0], k[0], k[1], merge_sel(grouped[k][1])) for k in order]
+            if (g, a, b) not in grouped:  # segments and tokens never share a line
+                grouped[g, a, b] = []; order.append((g, a, b))
+            grouped[g, a, b].append(sel)
+        items = [k + (merge_sel(grouped[k]),) for k in order]
     out = [comment + ' <- ' + col0] if col0 else []
     out += [pre + ' ' * (a - len(pre)) + '^' * (b - a) + ' ' + sel.strip() for g, a, b, sel in items]
     return out + list(raws)

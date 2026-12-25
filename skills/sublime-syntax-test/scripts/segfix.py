@@ -1,19 +1,24 @@
 #!/usr/bin/env python3
-"""segfix.py <package_dir> [--rev REV] [--tests GLOB] [--write] [--show N] [--with DIR]...
+"""segfix.py <package_dir> [--rev REV | --all] [--tests GLOB] [--write] [--show N] [--with DIR]...
 
-Structure segments of new fixtures: finds the code lines added since REV (default HEAD) whose
-structure metas are not asserted completely, in all changed test files. Structure is every
-`meta.*` scope (statements, clauses, groups, function calls, strings, interpolations, embedded
-code, tags, brackets, sets, mappings, ...) but those of single tokens (names, aliases, numbers, ...).
+Structure segments of fixtures: finds the code lines added since REV (default HEAD) whose
+structure metas are not asserted by complete segments, in all changed test files; --all: every
+code line of all test files which assert scopes. Complete is one assertion per run of columns
+with the same metas, naming all of them and no token scope (`<-` lines may name both).
+Structure is every `meta.*` scope (statements, clauses, groups, function calls, strings,
+interpolations, embedded code, tags, brackets, sets, mappings, ...) but those of single tokens
+(names, aliases, numbers, ...).
 
-Without --write it lists these lines with the metas missing, exit 1 if there are any.
+Without --write it lists these lines with the reason, exit 1 if there are any.
 --write gives them one segment per run of columns with the same metas, negatives for those of
 the neighbours, and takes structure metas out of the token assertions; other lines, old
 fixtures and hand-made negatives stay. --show N prints up to N of the new groups.
 
 The metas come from a dump of the current syntax: write the intent assertions first (red), use
-this to complete them, review the result, then run the tests. Lines whose assertions use
-`|`, `&` or brackets, and test files with an end comment token are skipped and counted.
+this to complete them, review the result, then run the tests. Skipped and counted are lines
+whose assertions use `|`, `&` or brackets or contradict the dump, test files with an end
+comment token and, by --all, lines without assertions directly above another code line: lines
+in between may change what the fixture tests (a call ending at them).
 """
 import collections, fnmatch, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -24,7 +29,7 @@ FAMILY = re.compile(r'^meta\.(?:string|interpolation|embedded|tag)(?=\.|$)')  # 
 
 
 def structure(scope):
-    return scope.startswith('meta.') and not TOKEN.match(scope)
+    return re.match(r'meta(\.|$)', scope) is not None and not TOKEN.match(scope)
 
 
 def base(scope):
@@ -45,6 +50,10 @@ def implied(negative, negatives):
     return any(under(negative, n) for n in negatives)
 
 
+def structural(negative):
+    return all(structure(n) for n in negative.split())
+
+
 def split(selector):
     """([positives], [negatives])"""
     pos, *neg = [x.strip() for x in (' ' + selector).split(' - ')]
@@ -63,16 +72,21 @@ class Assertions:
         self.first = len(self.token) + self.space  # the first column carets can reach
 
     def parse(self, l):
-        m = self.line.match(l)
-        x = 0 if m[1] == '<-' else l.index('^')
-        return x, x + (1 if m[1] == '<-' else len(m[1])), m[2]
+        m = self.line.match(l)  # `<-` asserts the column of the comment token
+        if m[1] == '<-':
+            x = len(l) - len(l.lstrip())
+            return x, x + 1, m[2]
+        x = l.index('^')  # (`--^` instead of `-- ^`: the first column is lost)
+        return max(x, self.first), max(x + len(m[1]), self.first + 1), m[2]
 
 
-def runs_of(src, cols):
+def runs_of(src, cols, old=()):
     """[start, end, metas, negatives] of the columns with the same structure metas"""
     st = lambda c: tuple(s for s in cols.get(c, ()) if structure(s))
+    indent = len(src) - len(src.lstrip())
+    said = any(x < indent and any(map(structural, split(sel)[1])) for x, _, sel in old)
     out = []
-    for c in range(0 if st(0) else len(src) - len(src.lstrip()), len(src.rstrip())):
+    for c in range(0 if st(0) or said else indent, len(src.rstrip())):
         if out and out[-1][2] == st(c):
             out[-1][1] = c + 1
         else:
@@ -92,6 +106,30 @@ def missing(runs, old, A):
                 if not any(under(s, p) and p != 'meta' for p in said) and s not in out:
                     out.append(s)
     return out
+
+
+def scattered(runs, old, A):
+    """assertions of structure metas other than a segment naming all of its metas, and nothing else"""
+    spans = {(max(x, A.first), y): metas for x, y, metas, _ in runs}
+    end, out = max((y for _, y, _, _ in runs), default=0), set()
+    for x, y, sel in old:
+        if 0 < x < A.first:  # an indented `<-`
+            continue
+        pos, neg = split(sel)
+        said = [p for p in pos if structure(p)]
+        if x and (said or any(map(structural, neg))) and not all(map(structural, pos + neg)):
+            out.add('mixed with tokens')
+        elif said and x < end:  # (the newline is not part of the dump)
+            metas = spans.get((x, min(y, end)), ()) if x else runs[0][2] if runs[0][0] == 0 else ()
+            if len(said) != len(metas) or not all(under(m, p) for m, p in zip(metas, said)):
+                out.add('not a segment')
+    return sorted(out)
+
+
+def contradicted(old, cols):
+    """assertions the dump disagrees with: it has an assertion line below every code line"""
+    return any(not has(cols[c], p) and not p.startswith('source.') for x, y, sel in old if not re.search(r'[|&,()]', sel)
+               for p in split(sel)[0] for c in range(x, y) if c in cols)
 
 
 def add_negatives(runs, statements):
@@ -128,17 +166,26 @@ def rebuild(src, spans, old, A, runs, statements):
     """the assertion lines of a code line with complete segments, None if not possible"""
     cols = {c: s for x, y, s in spans for c in range(x, min(y, len(src)))}
     add_negatives(runs, statements)
-    toks, col0 = [], None
+    toks, extra, col0, end, kept, late = [], [], None, len(src.rstrip()), [], {}
     for x, y, sel in old:
-        if re.search(r'[|&,()]', sel) or x >= len(src.rstrip()):
+        if 0 < x < A.first:  # an indented `<-`
+            kept.append(' ' * x + A.token + ' <- ' + sel)
+            continue
+        if re.search(r'[|&,()]', sel):
             return None
         pos, neg = split(sel)
-        for n in neg:
-            if n.startswith('meta') and not TOKEN.match(n):
-                for r in runs:
-                    if r[0] < y and x < r[1] and not has(r[2], n) and not implied(n, r[3]):
-                        r[3].append(n)
-        sel = join([p for p in pos if not structure(p)], [n for n in neg if not n.startswith('meta') or TOKEN.match(n)])
+        sel = join([p for p in pos if structure(p)], [n for n in neg if structural(n)])
+        if y > end and sel:  # the newline, not part of the dump
+            late.setdefault((max(x, end), y), []).append(sel)
+        for n in filter(structural, neg):
+            for r in runs:
+                if not (r[0] < y and x < r[1]) or has(r[2], n) or implied(n, r[3]):
+                    continue
+                if any(has(cols.get(c, ()), n) for c in range(r[0], r[1])):  # `- meta` beside names
+                    extra.append((max(x, r[0]), min(y, r[1]), '- ' + n))
+                else:
+                    r[3] = [o for o in r[3] if not under(o, n)] + [n]
+        sel = join([p for p in pos if not structure(p)], [n for n in neg if not structural(n)])
         if (x, y) == (0, 1):
             col0 = sel
         elif sel:
@@ -147,20 +194,23 @@ def rebuild(src, spans, old, A, runs, statements):
     for x, y, sel in toks:
         same[x, y].append(sel)
     toks = [(x, y, ordered(mkfix.merge_sel(sels), cols.get(x, ()))) for (x, y), sels in same.items()]
+    for (x, y), sels in sorted(late.items()):
+        pos, neg = split(ordered(mkfix.merge_sel(sels), cols.get(end - 1, ())))
+        pos, neg = list(dict.fromkeys(pos)), [n for n in neg if not implied(n, [o for o in neg if o != n])]
+        last = runs[-1]
+        if x == last[1] and tuple(pos) == last[2] and not any(has(last[2], n) for n in neg):
+            last[1], last[3] = y, last[3] + [n for n in neg if not implied(n, last[3])]
+        else:
+            extra.append((x, y, join(pos, neg)))
     segs = [(x, y, join(metas, neg)) for x, y, metas, neg in runs]
-    first_sel, all_toks = segs[0][2], list(toks)
-    for k, (x, y, sel) in enumerate(segs):  # tokens as long as a segment share its line
-        mine = [t for t in toks if t[:2] == (max(x, A.first), y)]
-        if mine:
-            toks = [t for t in toks if t not in mine]
-            segs[k] = x, y, ordered(mkfix.merge_sel([sel] + [t[2] for t in mine]), cols.get(x, ()))
+    first_sel, all_toks = segs[0][2], toks
     if runs[0][0] == 0:
         end = next((y for x, y, _ in spans if x == 0), 1)
         if not col0 and end > A.first:  # the token at the line start is asserted from column 0
             col0 = next((s for x, y, s in all_toks if x <= A.first and y >= min(end, len(src[:end].rstrip()))), '')
         (p, n), (q, m) = split(first_sel), split(col0 or '')
         col0 = ordered(join(p + q, n + m), cols.get(0, ()))
-    return mkfix.assertions(src, col0, segs, toks, A.token, A.space)
+    return mkfix.assertions(src, col0, segs + extra, toks, A.token, A.space) + kept
 
 
 def fixtures(text, A):
@@ -175,7 +225,7 @@ def fixtures(text, A):
     return out
 
 
-def complete(text, tokens, new, statements, before=''):
+def complete(text, tokens, new, statements, before='', everything=False):
     """(new text, [(line number, code, metas missing, new assertions)], Counter)"""
     A, L = Assertions(text), text.split('\n')
     known = fixtures(before, A)  # moved ones, or taken for new by the diff
@@ -187,22 +237,34 @@ def complete(text, tokens, new, statements, before=''):
         src, old = L[i], L[i + 1:j]
         spans = tokens.get(str(i))
         comment = src.startswith(A.token) or not src.strip()
-        if comment or not spans or not (new & set(range(i + 1, j + 1))) or (src, tuple(old)) in known:
+        if comment or not spans or not (everything or new & set(range(i + 1, j + 1))) or (src, tuple(old)) in known:
             out += L[i:j]
             i = j
             continue
         cols = {c: s for x, y, s in spans for c in range(x, min(y, len(src)))}
         last = cols.get(len(src.rstrip()) - 1, ())
         within = has(last, 'string') or has(last, 'comment.block')
-        parsed, runs = [A.parse(l) for l in old], runs_of(src, cols)
+        parsed = [A.parse(l) for l in old]
+        runs = runs_of(src, cols, parsed)
+        if all(has(s, 'comment') for x, y, s in spans if src[x:y].strip()) and (
+                'mixed with tokens' not in scattered(runs, parsed, A)):
+            out += L[i:j]  # nothing but a comment
+            i = j
+            continue
+        gone = missing(runs, parsed, A)
+        wrong = ['not asserted: ' + ' '.join(gone)] * bool(gone) + scattered(runs, parsed, A)
         if not old and within and not any('.end.' in s for s in last):
             stat['lines within strings'] += 1  # assertions would become part of them
-        elif missing(runs, parsed, A):
-            gone, got = missing(runs, parsed, A), rebuild(src, spans, parsed, A, runs, statements)
+        elif everything and not old and j < len(L) and L[j].strip() and not L[j].startswith(A.token):
+            stat['without assertions above code'] += 1  # assertion lines in between may change it
+        elif contradicted(parsed, cols):
+            stat['contradicting the dump'] += 1
+        elif wrong:
+            got = rebuild(src, spans, parsed, A, runs, statements)
             if got is None:
                 stat['skipped'] += 1
             else:
-                found.append((i + 1, src, gone, got))
+                found.append((i + 1, src, wrong, got))
                 old = got
         out += [src] + old
         i = j
@@ -217,12 +279,16 @@ def main():
     valued = ('--rev', '--tests', '--show', '--with')
     pkg = os.path.abspath([x for i, x in enumerate(a) if not x.startswith('--') and not (i and a[i - 1] in valued)][0])
     rev, glob, show = opt('--rev', 'HEAD'), opt('--tests', '*'), int(opt('--show', 0))
-    dumper, work = None, []
+    everything, dumper, work = '--all' in a, None, []
     for t in stlib.test_files(pkg):
-        new = stlib.added_lines(pkg, rev, t) if fnmatch.fnmatch(os.path.basename(t), glob) else ()
-        if not new:
+        if not fnmatch.fnmatch(os.path.basename(t), glob):
+            continue
+        new = () if everything else stlib.added_lines(pkg, rev, t)
+        if not new and not everything:
             continue
         text = open(os.path.join(pkg, t), encoding='utf-8').read()
+        if everything and not any(map(Assertions(text).line.match, text.split('\n')[1:])):
+            continue  # tests of symbols or indentation
         if re.search(r'SYNTAX TEST[^"]*"[^"]*"\s*\S', text.split('\n', 1)[0]):
             print('%s: skipped, end comment tokens are not supported' % t)
             continue
@@ -238,11 +304,11 @@ def main():
             failed += 1
             continue
         statements = any(has(s, 'meta.statement') for row in tokens.values() for _, _, s in row)
-        before = stlib.git(pkg, 'show', '%s:./%s' % (rev, t), check=False)
-        result, found, stat = complete(text, tokens, new, statements, before)
+        before = '' if everything else stlib.git(pkg, 'show', '%s:./%s' % (rev, t), check=False)
+        result, found, stat = complete(text, tokens, new, statements, before, everything)
         total += len(found)
         for n, src, gone, got in found if '--write' not in a else ():
-            print('%s:%d: %s | not asserted: %s' % (t, n, src.strip()[:60], ' '.join(gone)))
+            print('%s:%d: %s | %s' % (t, n, src.strip()[:60], '; '.join(gone)))
         for n, src, gone, got in found[:show]:
             print('\n'.join([src] + got) + '\n')
         if found and '--write' in a:

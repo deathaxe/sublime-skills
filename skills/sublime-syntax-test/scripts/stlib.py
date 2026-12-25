@@ -589,7 +589,7 @@ def export_rev(pkg, rev, dst):
 
 def added_lines(pkg, rev, path):
     """1-based line numbers of `path` (relative to pkg) added or changed since `rev`."""
-    d = git(pkg, 'diff', '-U0', rev, '--', path, check=False)
+    d = git(pkg, 'diff', '-U0', rev, '--', path)
     res = set()
     for a, b in re.findall(r'^@@ -\S+ \+(\d+)(?:,(\d+))? @@', d, re.M):
         res.update(range(int(a), int(a) + (int(b) if b != '' else 1)))
