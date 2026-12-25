@@ -135,6 +135,10 @@ audits of `sublime-syntax-dev`); use it before each commit. The single calls, fo
   as another one: `--callers` adds the lines referring to changed contexts, `--base REV` lists
   what was uncaught at REV already as `before`. Close such a gap with code both contexts
   take differently (a qualifier, a quoted name, the form without `AS`), not with a weaker negative.
+- Assertions: `assertlint.py <package> [--rev HEAD]` finds those which can't fail or are code:
+  negatives of scopes no syntax has (anymore), implied ones, `--^` where `-- ^` is needed.
+  Dead negatives are removed (`--only dead --write`), never kept as a guard against a removed
+  scope: they hold whatever the syntax does.
 - Probes of the engine or a pattern also cover line ends, empty lines, trailing blanks and
   constructs spanning lines: matches at a line break do not show within a line.
 - Broken code: `stress.py <package>` breaks the statements of the test files (token
@@ -173,7 +177,8 @@ audits of `sublime-syntax-dev`); use it before each commit. The single calls, fo
   1. `scopediff.py --summary` old vs. new dump: every extent change intended?
   2. `metacover.py` lists stacked duplicates (`meta.x meta.x`, a derived
      syntax's own meta on top of the new one): positive assertions pass on
-     them, so pin the fix with a negative (`- meta.x meta.x`, `- meta.user`).
+     them, so pin the fix with a negative (`- meta.x meta.x`; a derived meta only
+     as long as a syntax still has it).
   3. `segmeta.py` inserts the meta into the existing segment assertions
      (`--metas` from `metalist.py`).
   4. `metacover.py --fill` closes columns carrying the meta without an
@@ -290,6 +295,9 @@ skill. Everyday loop: `mkfix.py` → `runtests.py` → `check.py`.
   [--base REV] [--sub TEXT] [--delete] [--with DIR]... [--jobs N] [--resume LOG] [--verbose]` —
   mutation check (runs only tests that see the file, stops at the first failure),
   prints only UNCAUGHT lines and a summary.
+- `assertlint.py <package_dir> [--rev REV] [--only KIND] [--tests GLOB] [--max N] [--write]` —
+  assertions which are code or can't fail (`--rev`: only those the changes since REV caused);
+  `--write` removes such negatives.
 - `stress.py <package_dir> [--rev REV] [--seed N] [--tests GLOB] [--end REGEX]` — scope
   changes on broken code lines, words split by loop protection.
 - `probe.py <package_dir> <syntax file> -e CODE... [--diff REV|DIR]` — scopes of
