@@ -85,8 +85,9 @@ starts the binary through `stlib.run_tests()`, `run()`, `first_failure()` or a `
 which take the slots; never through `subprocess`.
 
 Verification: `check.py <package>` runs all of it in parallel (full runner, dump
-diff, pattern diff, mutation check, red check, segments of new fixtures, stress run,
-audits of `sublime-syntax-dev`); use it before each commit. The single calls, for the steps between:
+diff, pattern diff, mutation check, red check, segments of new fixtures, lint of the assertions,
+stress run, audits of `sublime-syntax-dev`); use it before each commit. The single calls, for the
+steps between:
 
 - Red check: `redcheck.py <package> [--rev HEAD]` runs the current tests
   against the syntaxes as of the revision and lists added code lines
@@ -133,8 +134,9 @@ audits of `sublime-syntax-dev`); use it before each commit. The single calls, fo
   NULL` became one).
 - Lines you did not change lose their tests, too, once a changed context gives the same scopes
   as another one: `--callers` adds the lines referring to changed contexts, `--base REV` lists
-  what was uncaught at REV already as `before`. Close such a gap with code both contexts
-  take differently (a qualifier, a quoted name, the form without `AS`), not with a weaker negative.
+  what was uncaught at REV already as `before`. `check.py` uses both. Close such a gap with
+  code both contexts take differently (a qualifier, a quoted name, the form without `AS`), not
+  with a weaker negative.
 - Assertions: `assertlint.py <package> [--rev HEAD]` finds those which can't fail or are code:
   negatives of scopes no syntax has (anymore), implied ones, `--^` where `-- ^` is needed.
   Dead negatives are removed (`--only dead --write`), never kept as a guard against a removed

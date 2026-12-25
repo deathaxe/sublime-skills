@@ -10,19 +10,24 @@ time limit:
               must be intended, refactorings show none
   patterns    patdiff.py: are all patterns, with their variables, equivalent to those of REV
               (number of differences only; run it to list them)
-  mutations   mutate.py --diff REV (--jobs: runners, default one per core)
+  mutations   mutate.py --diff REV --callers --base REV: changed lines and those referring to
+              changed contexts; `before`: uncaught at REV, too (--jobs: runners, default one
+              per core)
   red check   redcheck.py: added code lines without an assertion failing at REV
   segments    segfix.py: new fixtures without complete segments of structure metas (--write adds them)
+  assertions  assertlint.py --rev REV: new assertions which are code (`--^`) or can't fail
+              (implied negatives), and negatives of scopes gone since REV
   stress      stress.py: scope changes on broken statements since REV (recovery, split words)
   audits      tree_sort --check, tree_audit, prepend_audit, bnf_audit, bailout_audit, varfmt
               and wordsort (lines changed since REV) of the sublime-syntax-dev skill next to this
               one, `git diff --check`, long comment lines (over 100 columns, URLs excepted)
 
 Prints a section per check, its findings only. A section longer than --dump-lines (default 30)
-is cut, its last line (the check's summary) is kept and the whole report is named. Exit 0 when tests, mutations, segments and audits are
-clean, 1 on findings, 2 when a check did not finish. Scope changes and green new assertions
-are listed for review and do not fail, nor do those on broken statements.
-Without a syntax file changed since REV only the tests, segments and audits run.
+is cut, its last line (the check's summary) is kept and the whole report is named. Exit 0 when
+tests, mutations, segments, assertions and audits are clean, 1 on findings, 2 when a check did
+not finish. Scope changes and green new assertions are listed for review and do not fail, nor
+do those on broken statements.
+Without a syntax file changed since REV only the tests, segments, assertions and audits run.
 """
 import concurrent.futures as cf, glob, os, re, signal, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -119,14 +124,15 @@ checks = [('full', lambda: tool('runtests.py', full)),
           ('patterns', lambda: tool('patdiff.py', pkg, '--rev', rev)),
           ('red check', lambda: tool('redcheck.py', pkg, '--rev', rev)),
           ('segments', lambda: tool('segfix.py', pkg, '--rev', rev)),
+          ('assertions', lambda: tool('assertlint.py', pkg, '--rev', rev)),
           ('stress', lambda: tool('stress.py', pkg, '--rev', rev)),
           ('audits', audits)]
 if '--no-mutate' not in a:
-    checks.insert(2, ('mutations', lambda: tool('mutate.py', pkg, '--diff', rev, *(['--jobs', opt('--jobs')] if '--jobs' in a else []))))
+    checks.insert(2, ('mutations', lambda: tool('mutate.py', pkg, '--diff', rev, '--callers', '--base', rev, *(['--jobs', opt('--jobs')] if '--jobs' in a else []))))
 if not (stlib.git(pkg, 'diff', '--name-only', rev, *SYNTAXES).strip()
         or stlib.git(pkg, 'ls-files', '--others', '--exclude-standard', *SYNTAXES).strip()):
     print('== no syntax changed since %s: dump diff, patterns, mutations, red check and stress skipped' % rev)
-    checks = [c for c in checks if c[0] in ('full', 'segments', 'audits')]
+    checks = [c for c in checks if c[0] in ('full', 'segments', 'assertions', 'audits')]
 worst = 0
 report, cut = [], False
 with cf.ThreadPoolExecutor(len(checks)) as ex:  # their runs share the slots of the machine
@@ -152,7 +158,7 @@ with cf.ThreadPoolExecutor(len(checks)) as ex:  # their runs share the slots of 
         print('\n'.join(l[:240] for l in shown))
         if rc is None or rc == 2 or rc < 0:
             worst = 2
-        elif rc and name in ('full', 'mutations', 'segments', 'audits'):
+        elif rc and name in ('full', 'mutations', 'segments', 'assertions', 'audits'):
             worst = max(worst, 1)
 if cut:
     log = stlib.auto_runner('check', pkg) + '.log'
