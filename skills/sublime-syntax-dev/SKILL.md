@@ -141,6 +141,11 @@ References (read when needed):
   Keep a lookahead only where the host is generic (reachable from all
   expressions) and an unconditional match would steal other constructs. No
   complex lookaheads after a consuming pattern.
+- **Captures, not lookaheads, for a second keyword**: if position does not decide and only
+  the next word tells what a keyword means, match both words with a capture group each
+  (`\b(?i:(with)\s+(time))\b`), not the first one with a lookahead (`with(?=\s+time)`) and
+  the second one again in another context. A lookahead remains where the second token is not
+  to be consumed (`word(?=\s*\()` for calls, a name of another context).
 - Bailouts (`pop-before-terminator`, `(?=;)`) always follow the normal endings of
   a context (`group-end`, …); a statement never extends past its terminator.
   Looping contexts bail out before the terminator, except those containing it
