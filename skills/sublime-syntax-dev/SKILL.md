@@ -220,6 +220,9 @@ References (read when needed):
   names (`tbl_name` → `<table name>`), keywords uppercase, `[ ]` optional,
   `{ a | b }` choice, `...` elision, continuation `#   `, URL last, lines
   ≤ 100; none on pure helpers (`*-meta`, `else-pop`, name wrappers).
+  Literal tokens which are notation are quoted, above all the alternation
+  operator: `'|'`, `'||'`, `'|='`, also `'['` or `'<='`. Productions taken
+  from vendor pages need checking: those write the operator like the choice.
 - **Meta scopes over several contexts**: push a tiny meta context below the
   content contexts:
 
