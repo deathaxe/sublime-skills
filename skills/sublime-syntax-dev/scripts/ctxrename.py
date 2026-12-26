@@ -107,4 +107,5 @@ def main():
         print('mentioned by a sibling package, not changed: ' + n)
 
 
-main()
+if __name__ == '__main__':
+    main()

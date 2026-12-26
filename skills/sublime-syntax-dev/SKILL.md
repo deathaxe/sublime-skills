@@ -255,6 +255,11 @@ References (read when needed):
   `set` chains for the same kind (own contexts for a dialect form of the
   object) lack it; grep for both and reuse the base meta context. Update the
   tests as `sublime-syntax-test` describes (Writing assertions, meta scopes).
+  Removing such a scope: `ctxdrop.py <syntax> <name>-meta`, then the tests
+  (`sublime-syntax-test`, removing a meta scope). A `push` which only made room
+  for the meta context may now push rules the context below has already
+  (`mutate.py`: UNCAUGHT): delete it with its context, and probe unterminated
+  statements, where the pushed copy may have ended differently.
 - A construct handled by a generic fallback (`drop-other`) that needs a scope of
   its own gets a small tree of its own; the fallback's hook for derived
   syntaxes becomes a shared hook (`inside-drop-common-statement`) that both
@@ -445,6 +450,10 @@ assertion and mutation scripts live in the `sublime-syntax-test` skill.
 - `ctxrename.py [--dry-run] <syntax> <old>=<new> ...` — rename contexts in all syntaxes
   of the package connected by `extends` (swaps work); writes only if the parsed
   syntaxes differ in nothing but the names, then sorts them.
+- `ctxdrop.py [--dry-run] <syntax> <context> ...` — removes a meta scope which is gone:
+  drops contexts which only give one from every `push` and `set` of the family and deletes
+  them (`set:` of one becomes `pop: 1`); writes only if the parsed syntaxes differ in
+  nothing but these references.
 - `bailout_audit.py [--list oneshot|branch|maybe|unreachable] <syntax> ...` — one-shot,
   branch and `maybe-` contexts without a final bailout, and contexts nothing reaches
   (dead code).

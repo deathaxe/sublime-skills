@@ -217,6 +217,16 @@ Changes of patterns, variables or the contexts of frequent code are benchmarked:
   4. red check (every rewritten line fails against HEAD), dump diff (only the
      renamed tokens change), mutation check with `--callers --base HEAD`: a scope merged with
      another one no longer tells their contexts apart.
+- Removing a meta scope, or keeping it in some places only:
+  1. the rules first (`ctxdrop.py` of `sublime-syntax-dev` drops a meta context from every
+     chain);
+  2. gone everywhere: `assertfix.py <package> --remove SCOPE`; kept in places:
+     `assertfix.py <package> --remove SCOPE --unmatched`, under a new name `--rename OLD=NEW
+     --remove NEW --unmatched [--drop PARENT]` (a dump decides which positives stay);
+  3. tests, `assertlint.py --rev REV`, dump diff (nothing but the removed or renamed scope),
+     mutation check: what only carried the scope comes out as UNCAUGHT.
+  A scope removed everywhere leaves no assertion to turn red (a negative of it would be dead):
+  the dump diff is the proof.
 
 ## Syntax test files
 
