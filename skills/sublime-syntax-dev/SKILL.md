@@ -69,6 +69,10 @@ References (read when needed):
   overriding) is `(?!x)x`, never `(?!)`: Sublime's engine matches a bare `(?!)`,
   also as alternative (`(?=a|(?!))`), at the end of each line. Contexts are entered
   or left at line breaks, which fixtures of a single line do not show.
+- Never write non-ASCII characters as `"\xHH"` escapes: Sublime reads them as raw
+  bytes, and a pattern with invalid UTF-8 hangs it (at 100 % CPU, no load error).
+  Write them literally or as `\uHHHH`; scripts dumping syntaxes with PyYAML need
+  `allow_unicode=True`.
 - Script edits: apply all replacements in memory, check that every anchor matched
   exactly once, write only if all matched (avoid half-applied edits). Beware
   heredoc/escaping layers when anchors contain backslashes.
