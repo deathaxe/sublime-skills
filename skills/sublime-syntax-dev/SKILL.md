@@ -1,6 +1,6 @@
 ---
 name: sublime-syntax-dev
-description: "Write, refactor and audit Sublime Text .sublime-syntax definitions (YAML, version 2): adding or fixing highlighting, designing contexts and choosing scope names, extends/meta_prepend/meta_append, embedding other syntaxes, refactoring or deduplicating rules, file layout and context trees. Use for any edit of a *.sublime-syntax file; pair it with the sublime-syntax-test skill, which holds the TDD, syntax test and runner rules every change must follow."
+description: "Write, refactor and audit Sublime Text .sublime-syntax definitions (YAML, version 2): adding or fixing highlighting, designing contexts and choosing scope names, extends/meta_prepend/meta_append, embedding other syntaxes, refactoring or deduplicating rules, speeding up slow parsing, file layout and context trees. Use for any edit of a *.sublime-syntax file; pair it with the sublime-syntax-test skill, which holds the TDD, syntax test and runner rules every change must follow."
 ---
 
 # Sublime Text syntax definitions
@@ -272,6 +272,65 @@ References (read when needed):
   Before removing words from a variable (to match them elsewhere with another
   scope), grep every use: the same list often feeds lookaheads of other
   rules, which then stop matching.
+
+## Performance
+
+Parse time goes into the contexts tried at (nearly) every token: expressions, the
+context looking for an operator behind an operand, statement and body dispatchers.
+A rule there costs whether it ever matches or not. Changes to them are benchmarked
+(`sublime-syntax-test`, Performance); of two ways about as fast, take the simpler.
+
+Find the cost in the merged rules of a hot context, includes and inherited rules
+resolved:
+
+- patterns of the fallback engine (`bench.py --compat`) first, then **lookaheads**,
+  also those hidden in variables
+- the most a rule can cost: make its pattern unmatchable (`\x{1}`) in a copy of the
+  package and time the copy (`bench.py --old`). On a large syntax single lookaheads
+  cost 2 to 12 % of the parse time, one scanning whole qualified names 20 %, others
+  nothing: measure, don't guess.
+
+Reduce it, in this order of preference:
+
+1. **Drop the rule**: let the rules behind it exclude what it looked for and the
+   final `else-pop` end the context (`<(?!<)` for the comparison instead of a
+   `(?=<<)` pop in front of it).
+2. **Consume instead of looking**: match the token with its scope and keep only the
+   lookahead behind it (`u(?=")` instead of `(?=u")`).
+   - Branches which scope the word differently: consume it without a scope; each
+     branch gives it its scope by `meta_scope` (with the scopes a `set` target would
+     have added) and `set`s on an empty match. Such a context sets
+     `meta_include_prototype: false`, else a comment behind the word gets the scope.
+     ```yaml
+     - match: \bword\b
+       branch_point: word
+       branch: [word-as-keyword, word-as-name]
+     word-as-keyword:
+       - meta_include_prototype: false
+       - meta_scope: keyword.other.x
+       - match: ''
+         set: inside-word-clause  # fails if there is none
+     ```
+   - A `branch_point` is defined once: rules entering it by `push` and by `set` share
+     a context holding it.
+3. **Decide behind a rule which matches there anyway**: widen the pattern opening
+   names (keywords called as functions: relax its reserved word exclusion before `(`),
+   or test in a context pushed by it, where the rule is tried once per name instead of
+   once per token. Time the spellings: an added alternative with a lookahead can cost
+   as much as the rule it replaces.
+4. **Match the few tokens of a position** instead of including all expressions where
+   the grammar takes names, literals or keywords only. It can change the scopes of
+   keywords there: a behaviour change, so test it first.
+
+Also:
+
+- The same pattern twice in a flattened context is searched twice: override a context
+  rather than prepend a copy of its rule with other actions.
+- Keep a lookahead which costs nothing measurable, is needed to end a construct in
+  front of a token of the parent, or is tried only once per statement.
+- Reordering lookaheads gains nothing.
+- Speeding up is refactoring: the dump diff stays empty. Check broken code, too
+  (`stress.py`), as recovery may change.
 
 ## Variables
 

@@ -12,6 +12,7 @@ This repository provides [Claude Code][claude-ai] skills for working on [Sublime
   - context ordering rules
   - rules for commenting contexts and patterns
   - sections sepearated by `###[ ... ]###` comments
+- parse performance strategy
 - syntax reference (from [official sublimehq syntax definition docs][sublimehq-syntax-dev] )
 - scope naming references (from [official sublimehq scope naming guidelines][sublimehq-scope-naming])
   filled with learnings from sublimehq/Packages
