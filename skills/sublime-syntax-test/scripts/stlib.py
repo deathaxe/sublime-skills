@@ -780,6 +780,12 @@ def comment_token(text):
     return m.group(1) if m else '--'
 
 
+def comment_end(text):
+    """What closes the comments of a test file, with its blank (` */`, ` -->`), or ''."""
+    m = re.match(r'\S+\s+SYNTAX TEST(?: [\w-]+)* "[^"]+"[ \t]*(\S+)', text)
+    return ' ' + m[1] if m else ''
+
+
 def header_syntax(text):
     m = re.search(r'SYNTAX TEST(?: [\w-]+)* "([^"]+)"', text.split('\n', 1)[0])
     return m.group(1) if m else None
@@ -809,7 +815,7 @@ def dump(runner, syntax, text, space=False, timeout=None, ext='.txt'):
     """Scopes of every token of every code line of a test file text.
     Returns {'lines': [...], 'tokens': {line index: [[start, end, [scopes]], ...]}}."""
     L = text.split('\n')
-    tok = comment_token(L[0])
+    tok, end = comment_token(L[0]), comment_end(L[0])  # an open comment would take the code
     ASSERT = assertion_re(tok)
     pre = tok + (' ' if space else '')
     d = os.path.join(runner, 'Data/Packages/Tok')
@@ -817,18 +823,18 @@ def dump(runner, syntax, text, space=False, timeout=None, ext='.txt'):
         # dumps share this folder: parallel dumps in one runner clobber each other
         raise SystemExit('%s exists: another dump is running in this runner (or crashed: remove it)' % d)
     os.makedirs(d)
-    out = ['%s SYNTAX TEST "%s"' % (tok, syntax)]
+    out = ['%s SYNTAX TEST "%s"%s' % (tok, syntax, end)]
     idx = []
     for i, l in enumerate(L[1:], 1):
         if ASSERT.match(l):
             continue
         out.append(l); idx.append(i)
         if l.strip():
-            out.append(tok + ' <- xxx.bogus')
+            out.append(tok + ' <- xxx.bogus' + end)
             if len(l) > len(pre):
-                out.append(pre + '^' * (len(l) - len(pre)) + ' xxx.bogus')
+                out.append(pre + '^' * (len(l) - len(pre)) + ' xxx.bogus' + end)
             # carets can't reach left of `pre`: `<-` asserts the column of its comment token
-            out += [' ' * n + tok + ' <- xxx.bogus' for n in range(1, min(len(pre), len(l)))]
+            out += [' ' * n + tok + ' <- xxx.bogus' + end for n in range(1, min(len(pre), len(l)))]
     try:
         open(os.path.join(d, 'syntax_test_tok' + ext), 'w').write('\n'.join(out) + '\n')
         # a clean dump takes seconds (2 MB: 6 s): do not wait long for a hung one, but give

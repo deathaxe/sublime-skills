@@ -108,7 +108,8 @@ def main():
         # by name: a file's selection must not depend on the others
         lines = broken_lines(text, end, limit, random.Random('%s %s' % (opt('--seed', '1'), os.path.basename(t))))
         if lines:
-            body = '%s SYNTAX TEST "%s"\n%s\n' % (stlib.comment_token(text), syn, '\n'.join(lines))
+            body = '%s SYNTAX TEST "%s"%s\n%s\n' % (stlib.comment_token(text), syn, stlib.comment_end(text),
+                                                     '\n'.join(lines))
             work.append((t, sum(bool(re.search(r'\w', l)) for l in lines),
                          [d.submit(syn, body, stlib.needs_space(text), ext=os.path.splitext(t)[1]) for d in dumpers]))
     if not work:
