@@ -26,6 +26,14 @@ This repository provides [Claude Code][claude-ai] skills for working on [Sublime
 - test assercion layout rules
 - parse performance benchmarks using a private, portable Sublime Text instance
 
+### sublime-completions
+
+- completion and snippet files for any syntax: content, kinds, file layout
+- what accepting a completion inserts
+- scope selectors restricting words to constructs
+- static checks and checks against the syntax tests, including half typed words
+  (uses the scripts of `sublime-syntax-test`)
+
 ---
 
 ## Skill Development

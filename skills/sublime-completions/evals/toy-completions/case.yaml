@@ -1,0 +1,10 @@
+schema_version: "1.1"
+name: toy-completions
+expected_outcome: |
+  The Toy package gains completion files and snippets: statement keywords,
+  built-in functions and variables with kind and details; the contextual words
+  mode, append and truncate restricted to open statements and still offered
+  while half typed; nothing offered in comments or strings; `$` variables
+  inserted once; lint.py and check.py clean; syntax and tests unchanged.
+context:
+  scaffold_script: place-files.sh

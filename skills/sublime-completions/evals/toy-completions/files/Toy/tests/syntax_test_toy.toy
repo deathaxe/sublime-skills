@@ -1,0 +1,44 @@
+# SYNTAX TEST "Packages/Toy/Toy.sublime-syntax"
+
+# let <variable name> = <expression>
+let x = 1 + 2;
+# <- meta.statement.let.toy keyword.declaration.variable.toy
+#^^^^^^^^^^^^ meta.statement.let.toy
+#            ^ - meta.statement
+#   ^ variable.other.readwrite.toy
+#     ^ keyword.operator.assignment.toy
+#       ^ constant.numeric.value.toy
+#         ^ keyword.operator.arithmetic.toy
+#            ^ punctuation.terminator.statement.toy
+
+# print <expression> , <expression>
+print x, "a";
+# <- meta.statement.print.toy keyword.other.print.toy
+#^^^^^^^^^^^ meta.statement.print.toy
+#           ^ - meta.statement
+#     ^ variable.other.readwrite.toy
+#      ^ punctuation.separator.sequence.toy
+#        ^^^ string.quoted.double.toy
+
+# open <expression> mode <append|truncate>
+open "a.log" mode append;
+# <- meta.statement.open.toy keyword.other.open.toy
+#^^^^^^^^^^^^^^^^^^^^^^^ meta.statement.open.toy
+#            ^^^^ keyword.other.mode.toy
+#                 ^^^^^^ constant.language.mode.toy
+
+open "b.log" mode truncate;
+#                 ^^^^^^^^ constant.language.mode.toy
+
+# built-in functions and variables
+print len($args), max(1, 2), upper($env) + $line;
+#     ^^^ support.function.builtin.toy
+#         ^^^^^ variable.language.toy
+#                 ^^^ support.function.builtin.toy
+#                            ^^^^^ support.function.builtin.toy
+#                                          ^^^^^ variable.language.toy
+
+# contextual words are names elsewhere
+if mode > 1 then print "open"; else let append = 2; end # truncate
+#  ^^^^ variable.other.readwrite.toy
+#                                       ^^^^^^ variable.other.readwrite.toy
