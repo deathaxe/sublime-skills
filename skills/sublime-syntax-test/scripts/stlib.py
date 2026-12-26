@@ -80,12 +80,18 @@ Failure = collections.namedtuple('Failure', 'file line col aline assertion actua
 class Result:
     def __init__(self, rc, out, timed_out=False):
         self.rc, self.out, self.timed_out = rc, out, timed_out
-        self.files = re.findall(r'^Running: (\S+)', out, re.M)
-        self.load_errors = sorted(set(
-            re.findall(r'^(?:error parsing lexer|Error loading syntax file)[^\n]*', out, re.M)
-            + re.findall(r'^error: failed to load[^\n]*', out, re.M)))
         self.missing = 0  # test files a shard should have run, but did not
         self.seconds = {}  # {'<package>/<test file>': duration}, by run_tests()
+
+    @functools.cached_property
+    def files(self):
+        return re.findall(r'^Running: (\S+)', self.out, re.M)
+
+    @functools.cached_property
+    def load_errors(self):
+        return sorted(set(
+            re.findall(r'^(?:error parsing lexer|Error loading syntax file)[^\n]*', self.out, re.M)
+            + re.findall(r'^error: failed to load[^\n]*', self.out, re.M)))
 
     @functools.cached_property
     def failures(self):  # on demand: takes long for scope dumps
