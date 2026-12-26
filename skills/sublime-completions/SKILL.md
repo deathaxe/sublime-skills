@@ -27,7 +27,8 @@ Companion skills: `sublime-syntax-dev` (scope names, syntax changes),
 - The language only: no commands of its client programs, no words of other
   dialects the syntax merely tolerates, unless asked.
 - Don't invent names, signatures or options; check doubtful ones against the
-  specification.
+  specification. Without one, leave `details` out or report which are
+  inferred.
 - One trigger per meaning: a word which is two things (keyword and function)
   gets two entries with different `kind`s.
 
@@ -93,12 +94,21 @@ Companion skills: `sublime-syntax-dev` (scope names, syntax changes),
 Indent with tabs: they are converted to the view's indentation. A literal
 `]]>` can't be written within CDATA.
 
+- A snippet whose `tabTrigger` is also a keyword completion is listed first;
+  once the keyword is typed in full only the snippet may be left, so Enter
+  expands it. Give snippets triggers of their own (`ife`, `ctable`) unless
+  that is wanted.
+- Keep statement snippets out of constructs where no statement begins, as far
+  as the syntax tells (`- source.x meta.statement.print`): they match and rank
+  high in expressions, too.
+
 ## What accepting inserts
 
 Tried in the popup of Sublime Text 4215:
 
 - A completion replaces only the word typed so far, as `word_separators`
-  define words; punctuation before it stays. Trigger beginning with
+  define words; punctuation before it stays. Default, unless the syntax sets
+  its own: ``./\()"'-:,.;<>~!@#$%^&*|+=[]{}`~?``. Trigger beginning with
   punctuation (`@name`, `$id`, `#tag`, `.class`, `<tag`):
   - `contents` must not begin with that punctuation, else typing `$i` gives
     `$$id`: start it behind the punctuation or leave it out.
@@ -127,9 +137,10 @@ Tried in the popup of Sublime Text 4215:
   disables everything in code embedded in a host language's string.
 - A base scope matches its sub scopes (`source.x` also `source.x.dialect`):
   exclude the dialects which have files of their own.
-- Restrict contextual words to their constructs:
-  `source.x & (meta.a | meta.b) - source.x comment - source.x string`. Words
-  which begin a construct or are reserved everywhere stay unrestricted.
+- Restrict contextual (non-reserved) words to the constructs supporting them:
+  `source.x & (meta.a | meta.b) - source.x comment - source.x string`.
+  Reserved words and words beginning a construct stay unrestricted, even if
+  only one construct uses them.
 - A half typed word is an identifier to the syntax, often before the
   construct has its scope. Restrict no narrower than what the syntax knows at
   that point; `check.py` simulates it. Where the construct is not yet
@@ -153,14 +164,17 @@ Run with `python3 -I`, `--help` for usage.
   syntax's tests:
   - `narrow`: a word the code uses is not offered there; widen the selector.
   - `typing`: not offered while being typed; the syntax doesn't know the
-    construct yet.
+    construct yet. Its `cases`: each restricted word once per construct.
   - `leaking`: offered in comments or strings; add the exclusion.
   - `unused`: selector matches nowhere: wrong scope name, or tests lack the
     construct.
   - `--missing`: keyword-like words no file lists, candidates to add.
 
-  Findings are only as good as the tests: a construct without fixtures is not
-  checked, and words used as names in fixtures show up as noise. `--word`
-  sets what a word is for languages with hyphens or sigils in words, `--scopes`
+  Snippets are only checked for `leaking` and `unused`. Findings are only as
+  good as the tests: a construct without fixtures is not checked, and words
+  used as names in fixtures show up as noise. For missing constructs write a
+  scratch test file (same header) outside the package and pass it with
+  `--tests`; that replaces the package's tests, so run both. `--word` sets
+  what a word is for languages with hyphens or sigils in words, `--scopes`
   which scopes make a word worth completing.
 - `scopesel.py` — selector parsing and matching (import).

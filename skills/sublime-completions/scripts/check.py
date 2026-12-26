@@ -2,14 +2,16 @@
 """check.py <package_dir> <syntax> <file or folder>... [--tests FILE]... [--word RE] [--scopes RE]
                 [--with DIR]... [--max N] [--no-typing] [--missing]
 
-Are the completions (and snippets) below the files or folders offered where the code of the
-syntax tests needs them? <syntax>: path of a syntax relative to <package_dir>; its test files are
-the default input (--tests: others, with the same header).
+Are the completions below the files or folders offered where the code of the syntax tests needs
+them? Snippets have no words to look for: they are only checked for leaking and unused.
+<syntax>: path of a syntax relative to <package_dir>; its test files are the default input
+(--tests: others instead, with the same header).
 
 - narrow: a word of the code which is a trigger and scoped like a keyword, but whose files'
   selectors don't match there
 - typing: the same words with the text cut behind their first letter, as when completions pop up:
-  the syntax often can't tell yet what a half typed word will be
+  the syntax often can't tell yet what a half typed word will be. Cases: each word offered by
+  restricted files only, once per construct the code uses it in
 - leaking: selectors matching inside comments or strings
 - unused: selectors matching no place of the tests
 - --missing: words scoped like a keyword which no file lists
