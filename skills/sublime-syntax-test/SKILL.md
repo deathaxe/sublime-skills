@@ -347,8 +347,8 @@ skill. Everyday loop: `mkfix.py` → `runtests.py` → `check.py`.
   the old/new comparison).
 - `scopediff.py <old.json> <new.json> [--summary]` — per-character scope
   differences of two dumps; `--summary` groups them by kind of change.
-- `dumpgrep.py <dump.json>... [--word <re>] [--scope <re>] [--opens <prefix>]`
-  — inventory of tokens by word and scope (counts per dump, one example).
+- `dumpgrep.py <package_dir | dump.json>... [--word <re>] [--scope <re>] [--opens <prefix>]`
+  — inventory of tokens by word and scope (counts per file, one example).
 - `genfix.py <dump.json> <first line index> <n lines> [--comment TOK]
   [--space-after-comment]` — assertion
   groups (segments, then tokens) for fixture lines of a dump (stdout); review
