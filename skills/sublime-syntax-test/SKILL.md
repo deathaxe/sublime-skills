@@ -1,6 +1,6 @@
 ---
 name: sublime-syntax-test
-description: "Write, normalize and verify Sublime Text syntax tests (syntax_test_* files) and run the syntax_tests runner: test-driven development of .sublime-syntax changes, red checks, scope dumps and dump diffs, mutation checks, assertion layout and segment-style meta assertions, generating or rewriting assertions. Use for any work on syntax_test_* files and for verifying every .sublime-syntax change (together with the sublime-syntax-dev skill)."
+description: "Write, normalize and verify Sublime Text syntax tests (syntax_test_* files) and run the syntax_tests runner: test-driven development of .sublime-syntax changes, red checks, scope dumps and dump diffs, mutation checks, assertion layout and segment-style meta assertions, generating or rewriting assertions, benchmarking the parse performance of syntaxes. Use for any work on syntax_test_* files and for verifying every .sublime-syntax change (together with the sublime-syntax-dev skill)."
 ---
 
 # Sublime Text syntax tests
@@ -162,6 +162,24 @@ steps between:
   derived syntaxes for `name: []`: convert them to opt-in includes, or give
   the switch-off a negative fixture.
 
+## Performance
+
+Changes of patterns, variables or the contexts of frequent code are benchmarked:
+`bench.py <package> [<syntax>...]` times the working tree against HEAD (`--rev`,
+`--old DIR`) with Sublime Text's own profiler, in a private background instance.
+
+- A change within the `noise` column (a few percent) is none; before reporting a
+  smaller one, repeat with more `--runs`.
+- Sublime Text combines the patterns of a context into one fast automaton; one it
+  can't take (back references, atomic groups, ...) runs on the fallback engine at
+  every position and costs most. `--compat` lists these; compare the counts with
+  the old ones.
+- The default input is the code of the syntax's tests; real files or a construct
+  repeated (`--file`) tell what a test file does not stress: long lists, deep
+  nesting, long strings.
+- A time only compares with one of the same run: not across machines, builds or
+  inputs.
+
 ## Writing assertions
 
 - Intent fixtures with `mkfix.py <spec> --into <test file> --section <title>
@@ -274,6 +292,10 @@ skill. Everyday loop: `mkfix.py` → `runtests.py` → `check.py`.
   all checks before a commit in parallel, findings only; cut sections keep their
   summary line and the full report goes to a log file it names.
 
+- `bench.py <package_dir> [<syntax>...] [--rev REV | --old DIR | --no-old] [--file FILE]...
+  [--kb N] [--runs N] [--compat] [--app DIR] [--window]` — parse times of syntaxes, old vs new,
+  measured by Sublime Text (a portable copy of the installed one, without a window on Linux if
+  `broadwayd` is there; needs Sublime Text 4).
 - `mkrunner.py <runner_dir> <package_dir>... | --all <Packages dir>` — create
   or refresh a runner with the packages linked (fast: the package and what it
   embeds; full: `--all`); default folders `~/.cache/st-syntax-tests/fast|full`.

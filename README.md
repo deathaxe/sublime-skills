@@ -23,6 +23,7 @@ This repository provides [Claude Code][claude-ai] skills for working on [Sublime
 - test file layout rules
 - test fixture layout rules
 - test assercion layout rules
+- parse performance benchmarks using a private, portable Sublime Text instance
 
 ---
 

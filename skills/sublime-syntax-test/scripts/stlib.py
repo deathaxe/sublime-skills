@@ -298,6 +298,24 @@ def slot():
         got.close()
 
 
+@contextlib.contextmanager
+def all_slots():
+    """Hold every slot of the machine: for measurements, which other runs would distort."""
+    folder = os.path.join(CACHE, 'slots')
+    os.makedirs(folder, exist_ok=True)
+    held = []
+    try:
+        for k in range(JOBS):  # in this order, so two callers can't deadlock
+            f = open(os.path.join(folder, str(k)), 'a+')
+            while not _try_lock(f):
+                time.sleep(random.uniform(0.02, 0.06))
+            held.append(f)
+        yield
+    finally:
+        for f in held:
+            f.close()
+
+
 def auto_runner(purpose, pkg):
     # one runner per package path: parallel sessions on equally named packages must not share;
     # runs on the same package path take turns (lock held until exit)
