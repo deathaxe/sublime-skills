@@ -82,7 +82,8 @@ dumps, mutations, audits) and share one slot per core, across all scripts and se
 (env `ST_SYNTAX_TESTS_JOBS` changes the number; little free memory lowers it). Just start
 independent scripts together; don't limit `--jobs` or queue them by hand. A new script
 starts the binary through `stlib.run_tests()`, `run()`, `first_failure()` or a `Dumper`,
-which take the slots; never through `subprocess`.
+which take the slots; never through `subprocess`. A `Dumper` dumps in processes, so its
+script needs a `__main__` guard.
 
 Verification: `check.py <package>` runs all of it in parallel (full runner, dump
 diff, pattern diff, mutation check, red check, segments of new fixtures, lint of the assertions,

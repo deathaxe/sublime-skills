@@ -16,10 +16,10 @@ Parallel runs: the binary runs its tests on one core. Every run of it (and every
 check.py) holds a slot(): there is one per core, shared by all scripts and sessions of the
 machine (env ST_SYNTAX_TESTS_JOBS: another number). So scripts start all work they have at
 once, without overloading the machine or leaving cores idle. run_tests() splits the tests of
-a runner over several processes, a Dumper makes several scope dumps at once.
+a runner over several processes, a Dumper makes several scope dumps at once, in processes.
 """
-import collections, concurrent.futures, contextlib, functools, json, math, os, queue, random, re
-import shutil, subprocess, sys, tarfile, threading, time, urllib.request
+import collections, concurrent.futures, contextlib, functools, json, math, multiprocessing, os, random
+import re, shutil, signal, subprocess, sys, tarfile, threading, time, urllib.request
 
 CACHE = os.path.expanduser(os.environ.get('ST_SYNTAX_TESTS_CACHE', '~/.cache/st-syntax-tests'))
 TAR = os.path.expanduser(os.environ.get('ST_SYNTAX_TESTS_TAR', os.path.join(CACHE, 'st.tar.xz')))
@@ -883,22 +883,44 @@ def dump(runner, syntax, text, space=False, timeout=None, ext='.txt'):
 
 class Dumper:
     """Scope dumps with the syntaxes of the package folders `bare`, several at once: submit()
-    takes the arguments of dump() after the runner and returns a future."""
+    takes the arguments of dump() after the runner and returns a future. They run in processes,
+    as threads would wait for each other while reading the output; so scripts using it need a
+    `__main__` guard."""
     def __init__(self, purpose, pkg, bare):
-        base = auto_runner(purpose, pkg)
-        self.pool, self.runners = concurrent.futures.ThreadPoolExecutor(JOBS), queue.LifoQueue()
-        for k in reversed(range(JOBS)):  # made when needed
-            self.runners.put(functools.cache(functools.partial(make_runner, '%s-%d' % (base, k), bare=bare)))
+        self.runner, self.bare = auto_runner(purpose, pkg), tuple(bare)
 
     def submit(self, *args, **kw):
-        return self.pool.submit(self._dump, args, kw)
+        return _dump_processes().submit(_dump_in_process, self.runner, self.bare, args, kw)
 
-    def _dump(self, args, kw):
-        runner = self.runners.get()
-        try:
-            return dump(runner(), *args, **kw)
-        finally:
-            self.runners.put(runner)
+
+@functools.cache
+def _dump_processes():
+    """The processes of all Dumpers, each with a number to tell its runners from the others'."""
+    # not `fork`: the caller may have threads
+    method = 'forkserver' if 'forkserver' in multiprocessing.get_all_start_methods() else 'spawn'
+    context = multiprocessing.get_context(method)
+    return concurrent.futures.ProcessPoolExecutor(min(JOBS, 61), context, _start_process,  # 61: Windows
+                                                  (context.Value('i', 0),))
+
+
+def _start_process(numbers):
+    global _number
+    signal.signal(signal.SIGINT, signal.SIG_DFL)  # Ctrl+C: end without a traceback
+    # a killed script can't stop its processes, they would wait for work forever
+    parent = multiprocessing.parent_process()
+    threading.Thread(target=lambda: (parent.join(), os._exit(1)), daemon=True).start()
+    with numbers.get_lock():
+        _number = numbers.value
+        numbers.value += 1
+
+
+@functools.cache
+def _process_runner(runner, bare):
+    return make_runner('%s-%d' % (runner, _number), bare=bare)
+
+
+def _dump_in_process(runner, bare, args, kw):
+    return dump(_process_runner(runner, bare), *args, **kw)
 
 
 def diff_summary(a, b):
