@@ -9,6 +9,9 @@ before writing intent assertions. <syntax> is the path used in test headers
 line: `L<n>| code`, then one row per token `col-col 'text' scopes` (base scope dropped,
 whitespace tokens only with --ws). A package_dir gets its own runner
 (~/.cache/st-syntax-tests/auto/probe-<package>).
+The dump's assertion lines are code to the syntax, too: they are written like those of its
+tests (`-- ^`, `/* ^ */`). Without such tests --comment tells how: `--`, `'-- '` (a blank
+must follow the token) or `'/* */'`.
 --diff prints only the lines whose scopes differ from the package as of a git revision or in
 another folder of the same name (`-` there, `+` in <package_dir>), e.g. a copy without a rule
 that may be redundant; exit 1 on differences. Never derive intent assertions from it.
@@ -34,17 +37,23 @@ if os.path.exists(os.path.join(target, 'syntax_tests')):
 else:
     runner = stlib.make_runner(stlib.auto_runner('probe', target), bare=withs + [target])
 body = '\n'.join(codes) if codes else open(pos[2]).read()
-# the dump's assertion lines are parsed as code too: use the comment token of the syntax's tests
-tok = a[a.index('--comment') + 1] if '--comment' in a else None
-if not tok and not os.path.exists(os.path.join(target, 'syntax_tests')):
-    heads = [open(os.path.join(target, t)).readline() for t in stlib.test_files(target)]
-    same = [h for h in heads if stlib.header_syntax(h) == syn]
+# the dump's assertion lines are parsed as code too: write them like the tests of the syntax do
+given = a[a.index('--comment') + 1] if '--comment' in a else None
+tok, end, space = None, '', False
+if given:
+    tok, *closing = given.split()
+    end, space = ''.join(' ' + c for c in closing), given.endswith(' ')
+elif not os.path.exists(os.path.join(target, 'syntax_tests')):
+    texts = [open(os.path.join(target, t), encoding='utf-8', errors='replace').read()
+             for t in stlib.test_files(target)]
     # no test of its own (a hidden base): the token all tests of the package agree on
-    toks = {stlib.comment_token(h) for h in same[:1] or heads}
-    tok = toks.pop() if len(toks) == 1 else None
+    like = [t for t in texts if stlib.header_syntax(t) == syn][:1] or texts
+    toks = {stlib.comment_token(t) for t in like}
+    if len(toks) == 1:
+        tok, end, space = toks.pop(), stlib.comment_end(like[0]), all(map(stlib.needs_space, like))
 if not tok:
     sys.exit('comment token unknown: pass --comment TOKEN')
-text = '%s SYNTAX TEST "%s"\n%s\n' % (tok, syn, body)
+text = '%s SYNTAX TEST "%s"%s\n%s\n' % (tok, syn, end, body)
 
 
 def rows(d):
@@ -59,7 +68,7 @@ def rows(d):
 
 
 try:
-    d = stlib.dump(runner, syn, text)
+    d = stlib.dump(runner, syn, text, space)
     if other:
         if os.path.isdir(other):
             src = os.path.abspath(other)
@@ -68,7 +77,8 @@ try:
                                                                os.path.basename(target)))
         if os.path.basename(src) != os.path.basename(target):
             sys.exit('--diff: the other folder must be named %s, too' % os.path.basename(target))
-        old = stlib.dump(stlib.make_runner(stlib.auto_runner('probe-old', target), bare=withs + [src]), syn, text)
+        old = stlib.dump(stlib.make_runner(stlib.auto_runner('probe-old', target), bare=withs + [src]),
+                         syn, text, space)
 except RuntimeError as e:
     sys.exit(str(e))
 if '--json' in a:
