@@ -39,7 +39,11 @@ References (read when needed):
    of the working tree without touching it); the test scripts compare against
    it (`--rev`). Before continuing after a pause and before committing, check
    `git log`, `git status` and diff against your last verified copy: users
-   edit, amend, squash or rebase between turns; build on their changes.
+   edit, commit, amend, squash or rebase between turns and while a run takes;
+   build on their changes. Pass the baseline as a hash (`HEAD` moves), commit
+   by naming your files (never `git add -u` or `-a`), and with foreign
+   uncommitted changes in the tree work in a `git worktree` of `HEAD` (the
+   scripts handle it), then apply the finished diff.
 3. Changes touching many rules (a scope family, a class of keywords): take an
    inventory first (`dumpgrep.py` of `sublime-syntax-test`), sort the hits by
    role, and put a concrete classification to the user before editing;
@@ -266,6 +270,10 @@ References (read when needed):
   use, so derived extensions keep applying.
 - Statement/clause scopes: decide extents by the language grammar; keep "clauses
   are not statements"; nested statements only where the grammar nests them.
+  A rule starting a statement in a statement list also takes its word behind
+  statements without rules of their own, whose other words are loose there:
+  probe each syntax of the family with its statements using that word, and give
+  those a rule.
 - A generic operator context that pops after one operator (e.g. `maybe-operator`)
   can swallow the first word of a multi-word predicate defined elsewhere; let it
   pop on a lookahead for that predicate.
