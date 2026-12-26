@@ -316,7 +316,7 @@ skill. Everyday loop: `mkfix.py` → `runtests.py` → `check.py`.
   equivalent to those of a revision or copy; lists differing ones with the variables at fault.
 - `segfix.py <package_dir> [--rev REV | --all] [--tests GLOB] [--write] [--show N]` — new (or
   all) fixtures without complete segments of their structure metas, or with token scopes in
-  them; `--write` rewrites them.
+  them; `--write` rewrites them. Lines incomplete at REV already are only counted.
 - `histcheck.py <package_dir> <REV>..<REV>` — tests of every commit of a range.
 - `mutate.py <package_dir> [--diff REV [--callers [N]] | --lines A-B | --context RE | <regex>]
   [--base REV] [--sub TEXT] [--delete] [--with DIR]... [--jobs N] [--resume LOG] [--verbose]` —

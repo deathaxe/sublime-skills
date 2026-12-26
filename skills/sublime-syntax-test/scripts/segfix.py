@@ -9,7 +9,8 @@ Structure is every `meta.*` scope (statements, clauses, groups, function calls, 
 interpolations, embedded code, tags, brackets, sets, mappings, ...) but those of single tokens
 (names, aliases, numbers, ...).
 
-Without --write it lists these lines with the reason, exit 1 if there are any.
+Without --write it lists these lines with the reason, exit 1 if there are any. A line which was
+incomplete for the same reason at REV already (old fixtures, old syntaxes) is only counted.
 --write gives them one segment per run of columns with the same metas, negatives for those of
 the neighbours, and takes structure metas out of the token assertions; other lines, old
 fixtures and hand-made negatives stay. --show N prints up to N of the new groups.
@@ -271,6 +272,31 @@ def complete(text, tokens, new, statements, before='', everything=False):
     return '\n'.join(out), found, stat
 
 
+def statements_of(tokens):
+    return any(has(s, 'meta.statement') for row in tokens.values() for _, _, s in row)
+
+
+def known_before(pkg, rev, work, withs):
+    """{test file: Counter of (code line, reasons) incomplete at REV already}"""
+    name = os.path.basename(pkg)
+    old = stlib.export_rev(pkg, rev, os.path.join(stlib.auto_runner('segfix-src', pkg), name))
+    dumper, jobs = stlib.Dumper('segfix-old', pkg, withs + [old]), []
+    for t, text in work:
+        syn = stlib.header_syntax(text)
+        if text and not stlib.missing_in(old, name, syn):
+            jobs.append((t, text, dumper.submit(syn, text, stlib.needs_space(text), ext=os.path.splitext(t)[1])))
+    out = {}
+    for t, text, future in jobs:
+        try:
+            tokens = future.result()['tokens']
+        except RuntimeError as e:
+            print('%s: not compared with %s, all lines count as new: %s' % (t, rev, e))
+            continue
+        found = complete(text, tokens, set(), statements_of(tokens), everything=True)[1]
+        out[t] = collections.Counter((src, tuple(wrong)) for _, src, wrong, _ in found)
+    return out
+
+
 def main():
     stlib.usage(__doc__)
     a = sys.argv[1:]
@@ -296,6 +322,7 @@ def main():
         work.append((t, new, text, dumper.submit(
             stlib.header_syntax(text), text, stlib.needs_space(text), ext=os.path.splitext(t)[1])))
     total = failed = 0
+    results = []
     for t, new, text, future in work:
         try:
             tokens = future.result()['tokens']
@@ -303,18 +330,29 @@ def main():
             print('%s: FAILED, not checked: %s' % (t, e))
             failed += 1
             continue
-        statements = any(has(s, 'meta.statement') for row in tokens.values() for _, _, s in row)
         before = '' if everything else stlib.git(pkg, 'show', '%s:./%s' % (rev, t), check=False)
-        result, found, stat = complete(text, tokens, new, statements, before, everything)
-        total += len(found)
-        for n, src, gone, got in found if '--write' not in a else ():
+        results.append((t, before) + complete(text, tokens, new, statements_of(tokens), before, everything))
+    earlier = {}
+    if '--write' not in a and not everything and any(found for _, _, _, found, _ in results):
+        earlier = known_before(pkg, rev, [(t, before) for t, before, _, found, _ in results if found],
+                               stlib.auto_withs(pkg, withs, a))
+    for t, before, result, found, stat in results:
+        old, new = earlier.get(t, collections.Counter()), []
+        for n, src, gone, got in found:
+            if old[src, tuple(gone)] > 0:
+                old[src, tuple(gone)] -= 1
+                stat['incomplete at %s, too' % rev] += 1
+            else:
+                new.append((n, src, gone, got))
+        total += len(new)
+        for n, src, gone, got in new if '--write' not in a else ():
             print('%s:%d: %s | %s' % (t, n, src.strip()[:60], '; '.join(gone)))
-        for n, src, gone, got in found[:show]:
+        for n, src, gone, got in new[:show]:
             print('\n'.join([src] + got) + '\n')
         if found and '--write' in a:
             open(os.path.join(pkg, t), 'w', encoding='utf-8', newline='\n').write(result)
         if found or stat:
-            print('%s: %s' % (t, ', '.join(['%d lines %s' % (len(found), 'completed' if '--write' in a else 'incomplete')]
+            print('%s: %s' % (t, ', '.join(['%d lines %s' % (len(new), 'completed' if '--write' in a else 'incomplete')]
                                            + ['%d %s' % (v, k) for k, v in stat.items()])))
     if not total and not failed:
         print('structure of all new fixtures asserted')
