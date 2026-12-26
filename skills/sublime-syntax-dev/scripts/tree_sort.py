@@ -46,7 +46,7 @@ Comment lines directly above a context header move with the context.
 Pure reordering: the multiset of lines is checked before writing.
 --check only reports files whose order differs and exits 1 then.
 """
-import os, re, sys
+import difflib, os, re, sys
 
 HDR = re.compile(r'^  ([\w-]+):')
 SEC = re.compile(r'^###\[\s*(.*?)\s*\]#*\s*$')
@@ -358,6 +358,17 @@ def header(name):
     t = '###[ %s ]' % name
     return t + '#' * max(0, 79 - len(t))
 
+def misplaced(old, new, limit=5):
+    """the contexts to move from the order of `old` to the one of `new`"""
+    names = lambda ls: [m[1] for m in map(re.compile(r'  ([\w-]+):').match, ls) if m]
+    a, b = names(old), names(new)
+    moved = [n for tag, _, _, i, j in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes()
+             if tag in ('insert', 'replace') for n in b[i:j]]
+    if not moved:
+        return 'section headers or blank lines'
+    return ', '.join(moved[:limit]) + ' and %d more' % (len(moved) - limit) * (len(moved) > limit)
+
+
 def process(fn, check):
     model, sec_order, syn = merged(fn)
     if syn.c0 is None:
@@ -449,7 +460,7 @@ def process(fn, check):
     if strip(new) != strip(lines):
         sys.exit('%s: line multiset changed; not written' % fn)
     if new != lines:
-        print('%s: %s' % (fn, 'order differs' if check else 'sorted'))
+        print('%s: %s' % (fn, 'order differs: ' + misplaced(lines, new) if check else 'sorted'))
         if not check:
             open(fn, 'w', encoding='utf-8').write('\n'.join(new))
         return True

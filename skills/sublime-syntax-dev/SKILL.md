@@ -434,7 +434,8 @@ assertion and mutation scripts live in the `sublime-syntax-test` skill.
 - `tree_audit.py <syntax> ...` — duplicate/empty sections and contexts defined
   before all of their referencing contexts (child before parent), singular
   contexts not directly after their plural pendant.
-- `tree_sort.py [--check] <syntax> ...` — sort contexts per section depth first,
+- `tree_sort.py [--check] <syntax> ...` (`--check`: names the contexts out of place) — sort
+  contexts per section depth first,
   siblings alphabetically, singulars directly after their plural pendant, using
   the merged tree of the whole syntax family (the root base syntax and every
   syntax of its package extending it), the base included: a base context
