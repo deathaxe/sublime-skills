@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """probe.py <package_dir|runner_dir> <syntax> (<file> | -e CODE ...) [--with DIR]... [--comment TOK] [--ws] [--json OUT]
-         [--diff REV|DIR]
+         [--only RE] [--diff REV|DIR]
 
 Print the scopes of code compactly, to explore behaviour (edge cases, look-alikes)
 before writing intent assertions. <syntax> is the path used in test headers
 (`Packages/Toy/Toy.sublime-syntax`) or a bare file name inside the package. CODE lines
 (-e, repeatable) or a file (without test header; assertion lines are skipped). Output per
 line: `L<n>| code`, then one row per token `col-col 'text' scopes` (base scope dropped,
-whitespace tokens only with --ws). A package_dir gets its own runner
+whitespace tokens only with --ws; --only: tokens whose whole text matches, case-insensitive,
+and their lines). A package_dir gets its own runner
 (~/.cache/st-syntax-tests/auto/probe-<package>).
 The dump's assertion lines are code to the syntax, too: they are written like those of its
 tests (`-- ^`, `/* ^ */`). Without such tests --comment tells how: `--`, `'-- '` (a blank
@@ -16,7 +17,7 @@ must follow the token) or `'/* */'`.
 another folder of the same name (`-` there, `+` in <package_dir>), e.g. a copy without a rule
 that may be redundant; exit 1 on differences. Never derive intent assertions from it.
 """
-import difflib, json, os, sys
+import difflib, json, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import stlib
 stlib.usage(__doc__, 2)
@@ -24,7 +25,7 @@ stlib.usage(__doc__, 2)
 a = sys.argv[1:]
 withs = [a[i + 1] for i, x in enumerate(a) if x == '--with']
 codes = [a[i + 1] for i, x in enumerate(a) if x == '-e']
-pos = [x for i, x in enumerate(a) if not x.startswith('-') and a[i - 1] not in ('--with', '-e', '--json', '--comment', '--diff')]
+pos = [x for i, x in enumerate(a) if not x.startswith('-') and a[i - 1] not in ('--with', '-e', '--json', '--comment', '--diff', '--only')]
 target, syn = os.path.abspath(pos[0]), pos[1]
 other = a[a.index('--diff') + 1] if '--diff' in a else None
 withs = stlib.auto_withs(target, withs, a)  # embedded packages (--no-auto-with: off)
@@ -56,6 +57,9 @@ if not tok:
 text = '%s SYNTAX TEST "%s"%s\n%s\n' % (tok, syn, end, body)
 
 
+only = re.compile('(?i:%s)' % a[a.index('--only') + 1]) if '--only' in a else None
+
+
 def rows(d):
     """[(code line header, token rows)] of a dump."""
     out = []
@@ -63,7 +67,8 @@ def rows(d):
         line = d['lines'][int(k)]
         out.append(('L%d| %s' % (int(k), line), [
             '   %3d-%-3d %-14r %s' % (s, e, line[s:e] if e - s <= 30 else line[s:s + 26] + ' ...', stlib.short_scopes(' '.join(sc)) or '(base scope only)')
-            for s, e, sc in d['tokens'][k] if line[s:e].strip() or '--ws' in a]))
+            for s, e, sc in d['tokens'][k] if (line[s:e].strip() or '--ws' in a)
+            and (not only or only.fullmatch(line[s:e].strip()))]))
     return out
 
 
@@ -85,7 +90,8 @@ if '--json' in a:
     json.dump(d, open(a[a.index('--json') + 1], 'w'))
 if not other:
     for head, toks in rows(d):
-        print('\n'.join([head] + toks))
+        if toks or not only:
+            print('\n'.join([head] + toks))
     sys.exit()
 differ = 0
 for (head, new), (_, was) in zip(rows(d), rows(old)):

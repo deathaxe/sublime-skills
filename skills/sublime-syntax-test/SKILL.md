@@ -338,9 +338,10 @@ skill. Everyday loop: `mkfix.py` → `runtests.py` → `check.py`.
   `--write` removes such negatives.
 - `stress.py <package_dir> [--rev REV] [--seed N] [--tests GLOB] [--end REGEX]` — scope
   changes on broken code lines, words split by loop protection.
-- `probe.py <package_dir> <syntax file> -e CODE... [--diff REV|DIR]` — scopes of
+- `probe.py <package_dir> <syntax file> -e CODE... [--only RE] [--diff REV|DIR]` — scopes of
   ad-hoc code, one row per token, or only the differences to a revision or another
-  copy (exploration only, never the source of assertions).
+  copy (exploration only, never the source of assertions). One call takes many `-e`;
+  `--only` keeps the tokens in question (`--only with`).
 - `fulldump.py <runner_dir> <syntax> <testfile> <out.json>` — scopes of every token
   of every fixture line, as JSON for the scripts below (`dumpdiff.py` covers
   the old/new comparison).
