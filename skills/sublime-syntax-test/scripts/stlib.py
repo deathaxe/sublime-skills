@@ -827,6 +827,8 @@ def dump(runner, syntax, text, space=False, timeout=None, ext='.txt'):
             out.append(tok + ' <- xxx.bogus')
             if len(l) > len(pre):
                 out.append(pre + '^' * (len(l) - len(pre)) + ' xxx.bogus')
+            # carets can't reach left of `pre`: `<-` asserts the column of its comment token
+            out += [' ' * n + tok + ' <- xxx.bogus' for n in range(1, min(len(pre), len(l)))]
     try:
         open(os.path.join(d, 'syntax_test_tok' + ext), 'w').write('\n'.join(out) + '\n')
         # a clean dump takes seconds (2 MB: 6 s): do not wait long for a hung one, but give
