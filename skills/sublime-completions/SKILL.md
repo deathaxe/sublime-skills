@@ -94,10 +94,12 @@ Companion skills: `sublime-syntax-dev` (scope names, syntax changes),
 Indent with tabs: they are converted to the view's indentation. A literal
 `]]>` can't be written within CDATA.
 
-- A snippet whose `tabTrigger` is also a keyword completion is listed first;
-  once the keyword is typed in full only the snippet may be left, so Enter
-  expands it. Give snippets triggers of their own (`ife`, `ctable`) unless
-  that is wanted.
+- A typed word finds every trigger which holds its letters in that order,
+  anywhere (`in` finds `ins`, `begin` finds `beginex`), and a snippet may rank
+  above the word's completion, more so typed in lower case: Enter then expands
+  it although the word was meant. A trigger leaving out a letter of the keyword
+  (`cas`, `mrg`, `bexc`) is not found by the whole word. Type the keywords in
+  the editor to see which win.
 - Keep statement snippets out of constructs where no statement begins, as far
   as the syntax tells (`- source.x meta.statement.print`): they match and rank
   high in expressions, too.
