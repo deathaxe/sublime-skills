@@ -817,9 +817,10 @@ def assertion_re(tok):
 DIGITS = tuple('0123456789')
 
 
-def dump(runner, syntax, text, space=False, timeout=None, ext='.txt'):
+def dump(runner, syntax, text, space=False, timeout=None, ext='.txt', newline=False):
     """Scopes of every token of every code line of a test file text.
-    Returns {'lines': [...], 'tokens': {line index: [[start, end, [scopes]], ...]}}."""
+    Returns {'lines': [...], 'tokens': {line index: [[start, end, [scopes]], ...]}}.
+    newline: with the column of the line break (the other scripts compare lines without)."""
     L = text.split('\n')
     tok, end = comment_token(L[0]), comment_end(L[0])  # an open comment would take the code
     ASSERT = assertion_re(tok)
@@ -837,10 +838,11 @@ def dump(runner, syntax, text, space=False, timeout=None, ext='.txt'):
         out.append(l); idx.append(i)
         if l.strip():
             out.append(tok + ' <- xxx.bogus' + end)
-            if len(l) > len(pre):
-                out.append(pre + '^' * (len(l) - len(pre)) + ' xxx.bogus' + end)
+            width = len(l) + newline
+            if width > len(pre):
+                out.append(pre + '^' * (width - len(pre)) + ' xxx.bogus' + end)
             # carets can't reach left of `pre`: `<-` asserts the column of its comment token
-            out += [' ' * n + tok + ' <- xxx.bogus' + end for n in range(1, min(len(pre), len(l)))]
+            out += [' ' * n + tok + ' <- xxx.bogus' + end for n in range(1, min(len(pre), width))]
     try:
         open(os.path.join(d, 'syntax_test_tok' + ext), 'w').write('\n'.join(out) + '\n')
         # a clean dump takes seconds (2 MB: 6 s): do not wait long for a hung one, but give

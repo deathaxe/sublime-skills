@@ -369,5 +369,7 @@ skill. Everyday loop: `mkfix.py` → `runtests.py` → `check.py`.
 - `assertfix.py <runner output> <runner Data/Packages> <Packages dir> --to
   <re> [--dry-run]` — rewrite failing assertions to the one actual scope
   matching `--to` (mechanical renames); SKIP lines need a manual look.
-- `assertfix.py <package_dir | test file>... --rename OLD=NEW [--rename ...] [--drop SCOPE]
-  [--dry-run]` — rename scopes in all assertions, negatives included, without a test run.
+- `assertfix.py <package_dir | test file>... [--rename OLD=NEW]... [--remove SCOPE]...
+  [--drop SCOPE]... [--unmatched] [--dry-run]` — rename or remove scopes in all assertions,
+  negatives included, without a test run; merges the segments which became identical.
+  `--unmatched` (package folders): remove only where a dump of the syntax lacks the scope.
