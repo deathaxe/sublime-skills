@@ -73,7 +73,8 @@ for k in range(first, first + n):
         sel = (sel + ' ' if sel else '') + ' '.join('- ' + x for x in neg)
         sel = sel.strip()
         if a == 0:
-            col0 = (' '.join(v), ' '.join('- ' + x for x in neg)); a = minc
+            col0 = (' '.join(v), ' '.join('- ' + x for x in neg))
+        a = max(a, minc)  # carets can't reach further left
         if a >= b: continue
         segl.append(lead + ' ' * (a - minc) + '^' * (b - a) + ' ' + sel)
     tokl = []
@@ -84,8 +85,9 @@ for k in range(first, first + n):
         if not own: continue
         xs = x + len(t) - len(t.lstrip()); ye = x + len(t.rstrip())
         if xs == 0:
-            col0 = (' '.join(z for z in cols.get(0, s) if isseg(z) or z in own), col0[1]); xs = minc
-            if xs >= ye: continue
+            col0 = (' '.join(z for z in cols.get(0, s) if isseg(z) or z in own), col0[1])
+        xs = max(xs, minc)
+        if xs >= ye: continue
         tokl.append((xs, ye, ' '.join(own)))
     # merge adjacent identical token scopes split by the dump at whitespace
     merged = [list(t) for t in tokl]
