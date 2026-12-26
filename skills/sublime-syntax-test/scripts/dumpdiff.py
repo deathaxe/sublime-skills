@@ -3,7 +3,8 @@
 
 Scope dump diff in one call: dumps the test files with the syntaxes as of REV (default
 HEAD) and with the working-tree syntaxes, and prints per file the changed characters
-grouped by kind of change (scopes added, removed, restacked) with one example line each.
+grouped by kind of change (scopes added, removed, restacked) with one example line each;
+of several changed files the kinds there are come first.
 By default the test files as of REV are dumped (the snapshot: what existed must not
 change unless intended); --current dumps the working-tree test files instead. Refactorings
 must print no changes. Runners: ~/.cache/st-syntax-tests/auto/dd-{old,new}-<package>.
@@ -45,18 +46,21 @@ def main():
         sp = space or stlib.needs_space(text)
         work.append((t, [d.submit(syn, text, sp, ext=ext) for d in dumpers]))
     failed = False
+    out, summaries = [], []
     for t, futures in work:
         try:
             da, db = [f.result() for f in futures]
         except RuntimeError as e:
-            print('%s: FAILED, not compared: %s' % (os.path.basename(t), e)); failed = True
+            out.append('%s: FAILED, not compared: %s' % (os.path.basename(t), e)); failed = True
             continue
         s = stlib.diff_summary(da, db)
+        summaries.append(s)
         n = sum(x[0] for x in s)
         changed += n
-        print('%s: %s' % (os.path.basename(t), '%d characters changed' % n if n else 'no changes'))
+        out.append('%s: %s' % (os.path.basename(t), '%d characters changed' % n if n else 'no changes'))
         for cnt, add, rem, (ln, ex) in s[:20]:
-            print('  %5d %s %s | L%d %s' % (cnt, add, rem, ln, ex))
+            out.append('  %5d %s %s | L%d %s' % (cnt, add, rem, ln, ex))
+    print('\n'.join(stlib.total_summary(summaries) + out))
     sys.exit(2 if failed else 1 if changed else 0)
 
 

@@ -115,12 +115,13 @@ def main():
     if not work:
         sys.exit('no usable code lines: see --end')
     worst = total = 0
+    out, summaries = [], []
     for t, n, futures in work:
         total += n
         try:
             was, now = [f.result() for f in futures]
         except RuntimeError as e:
-            print('%s: FAILED, not compared: %s' % (os.path.basename(t), e)); worst = 2
+            out.append('%s: FAILED, not compared: %s' % (os.path.basename(t), e)); worst = 2
             continue
         diff = sorted(int(k) for k in set(was['tokens']) | set(now['tokens']) if was['tokens'].get(k) != now['tokens'].get(k))
         first = [i for i in diff if i - 1 not in diff]
@@ -128,15 +129,16 @@ def main():
         if not diff:
             continue
         worst = max(worst, 1)
-        print('%s: %d of %d broken lines have other scopes, in %d places; words split by the new syntax only: %d' % (
-            os.path.basename(t), len(diff), n, len(first), len(split)))
+        summaries.append(stlib.diff_summary(was, now))
+        out.append('%s: %d of %d broken lines have other scopes, in %d places; words split by the new syntax only: %d'
+                   % (os.path.basename(t), len(diff), n, len(first), len(split)))
         for i, w in split[:20]:
-            print('  SPLIT %-14s %s' % (w, now['lines'][i][:140]))
+            out.append('  SPLIT %-14s %s' % (w, now['lines'][i][:140]))
         if '--verbose' in a:
-            print('\n'.join('  ' + now['lines'][i][:160] for i in first))
+            out += ['  ' + now['lines'][i][:160] for i in first]
         else:
-            for cnt, add, rem, (ln, ex) in stlib.diff_summary(was, now)[:8]:
-                print('  %5d %s %s | %s' % (cnt, add, rem, ex))
+            out += ['  %5d %s %s | %s' % (cnt, add, rem, ex) for cnt, add, rem, (ln, ex) in summaries[-1][:8]]
+    print(''.join(l + '\n' for l in stlib.total_summary(summaries) + out), end='')
     print('%d broken lines of %d test files%s' % (total, len(work), ': no differences' if not worst else ''))
     sys.exit(worst)
 

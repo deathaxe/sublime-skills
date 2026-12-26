@@ -553,6 +553,21 @@ def run_tests(runner, timeout=None, jobs=None):
     return res
 
 
+def total_summary(summaries, limit=20):
+    """The kinds of change of the diff_summary() of several files as report lines, to be printed
+    first; nothing for a single one."""
+    chars, files = collections.Counter(), collections.Counter()
+    for s in summaries:
+        for n, add, rem, _ in s:
+            chars[add, rem] += n
+            files[add, rem] += 1
+    if sum(map(bool, summaries)) < 2:
+        return []
+    out = ['all files: %d kinds of change' % len(chars)]
+    out += ['  %5d %s %s | in %d files' % ((n,) + kind + (files[kind],)) for kind, n in chars.most_common(limit)]
+    return out + ['  ... %d more kinds' % (len(chars) - limit)] * (len(chars) > limit)
+
+
 def short_scopes(stack, base=True):
     """Drop the base scope (source.x / text.x) of an actual stack."""
     s = stack.split()

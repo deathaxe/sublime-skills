@@ -321,7 +321,8 @@ skill. Everyday loop: `mkfix.py` → `runtests.py` → `check.py`.
 - `redcheck.py <package_dir> [--rev REV] [--verbose]` — red check of the
   current tests against the syntaxes as of REV.
 - `dumpdiff.py <package_dir> [--rev REV] [--current]` — scope dump diff of the
-  test files, old vs new syntaxes, grouped by kind of change.
+  test files, old vs new syntaxes, grouped by kind of change, the kinds of all files first
+  (`stress.py`, too).
 - `patdiff.py <package_dir> [--rev REV | --old DIR] [--max N]` — are all patterns
   equivalent to those of a revision or copy; lists differing ones with the variables at fault.
 - `segfix.py <package_dir> [--rev REV | --all] [--tests GLOB] [--write] [--show N]` — new (or
