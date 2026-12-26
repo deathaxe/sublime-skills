@@ -15,6 +15,8 @@ stlib.usage(__doc__)
 a = sys.argv[1:]
 opt = lambda k, d: a[a.index(k) + 1] if k in a else d
 runner = [x for i, x in enumerate(a) if not x.startswith('--') and a[i - 1] not in ('--max', '--timeout', '--jobs')][0]
+if not os.path.isdir(os.path.join(runner, 'Data', 'Packages')):
+    sys.exit('%s is no runner: make one of the package with mkrunner.py' % runner)
 res = stlib.run_tests(runner, int(opt('--timeout', stlib.TIMEOUT)), int(opt('--jobs', stlib.JOBS)))
 print(res.out if '--raw' in a else stlib.summarize(res, int(opt('--max', 30))))
 sys.exit(0 if res.ok else 1)
