@@ -319,7 +319,8 @@ def needed_tests(f):
         return set(tests)
     seen = stlib.affected_syntaxes(pkg, f)
     # a test without readable header always runs; no test at all: keep them all
-    return {t for t, syn in tests.items() if not syn or os.path.basename(syn) in seen} or set(tests)
+    # (`Packages/<package>/<path>` -> <path>)
+    return {t for t, syn in tests.items() if not syn or syn.split('/', 2)[-1] in seen} or set(tests)
 
 
 needed = {f: needed_tests(f) for f in {j[0] for j in jobs}}
@@ -406,7 +407,7 @@ def defensive(job):
             return False
         # dialects enter base contexts, too: every syntax having the context must agree
         having = [bailout_audit.model(os.path.join(pkg, x)) for x in sorted(stlib.affected_syntaxes(pkg, f))
-                  if os.path.exists(os.path.join(pkg, x))]
+                  if '/' not in x and os.path.exists(os.path.join(pkg, x))]
         having = [(c, v) for c, v in having if ctx in c and bailout_audit.entries(c, ctx)]
         return bool(having) and all(bailout_audit.guaranteed(c, v, ctx) for c, v in having)
 

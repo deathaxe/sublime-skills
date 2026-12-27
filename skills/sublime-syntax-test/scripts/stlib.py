@@ -776,17 +776,19 @@ def missing_in(tree, name, syntax):
 
 
 def affected_syntaxes(pkg, name):
-    """File names of the syntaxes of `pkg` that see a change of its syntax file `name`: itself
-    and every syntax extending, including or embedding it (by path or scope), transitively."""
+    """Paths (relative to `pkg`) of the syntaxes that see a change of its syntax file `name`:
+    itself and every syntax extending, including or embedding it (by path or scope),
+    transitively. Syntaxes of different folders may have the same file name."""
     texts = {}
     for root, dirs, files in os.walk(pkg):
         dirs[:] = [d for d in dirs if d != '.git']
-        texts.update({f: open(os.path.join(root, f), encoding='utf-8').read()
+        texts.update({os.path.relpath(os.path.join(root, f), pkg).replace(os.sep, '/'):
+                      open(os.path.join(root, f), encoding='utf-8').read()
                       for f in files if f.endswith('.sublime-syntax')})
     scope = {f: (re.search(r'^scope:\s*([\w.+-]+)', t, re.M) or [None, None])[1] for f, t in texts.items()}
     seen, todo = {name}, [name]
     while todo:
-        n = todo.pop()
+        n = todo.pop().rsplit('/', 1)[-1]  # (references are matched by file name)
         for f, t in texts.items():
             # (`extends` takes the bare name of a file in the same folder, too)
             if f not in seen and ('/' + n in t or re.search(
