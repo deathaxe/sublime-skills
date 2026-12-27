@@ -149,6 +149,13 @@ commit. The single calls, for the steps between:
 - Probes of the engine or a pattern also cover line ends, empty lines, trailing
   blanks and constructs spanning lines: matches at a line break do not show
   within a line.
+- Loop protection: `loopcheck.py <package>` simulates the context stack over
+  the test code and hundreds of thousands of broken variants, and reports every
+  zero-width match leading back to a stack seen at the same position. A syntax
+  change ends with zero events; run it after adding or changing a zero-width
+  `push`, `set` or `branch`, a bailout or a one-shot chain. The skipped
+  character is often invisible, so neither tests nor `stress.py` show it
+  (`--trace 8` shows how the stack came back; `-e CODE --syntax S` one case).
 - Broken code: `stress.py <package>` breaks the statements of the test files
   (token dropped, swapped, cut off, a stray one) and compares old and new
   scopes. Every change recovers at least as well as before; words split by the
@@ -353,7 +360,11 @@ Everyday loop: `mkfix.py` → `runtests.py` → `check.py`.
   — scopes of ad-hoc code, one row per token, or only the differences to a
   revision or another copy (exploration only, never the source of assertions).
   One call takes many `-e`; `--only` keeps the tokens in question
-  (`--only with`).
+  (`--only with`). All `-e` are one document (state leaks into the next one),
+  and assertion comment lines are put between the code lines: a probe differing
+  from the test run means a context does not take comments.
+- `loopcheck.py <package_dir> [--per N] [--seed N] [--tests GLOB] [--trace N]
+  [--syntax S -e CODE...]` — places needing loop protection (needs PyYAML).
 - `fulldump.py <runner_dir> <syntax> <testfile> <out.json>` — scopes of every
   token of every fixture line, as JSON for the scripts below (`dumpdiff.py`
   covers the old/new comparison).

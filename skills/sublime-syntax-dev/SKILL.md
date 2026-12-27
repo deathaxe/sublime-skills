@@ -171,12 +171,28 @@ References (read when needed):
   names, groups, looping hosts and bodies, which end by their own end or a
   shared bailout; a complementary lookahead (`(?=\s*(?!\()\S)`) is one.
   `bailout_audit.py` finds the gaps.
-- **Entries without a token**: a lookahead rule which pushes and does not pop
-  needs a chain consuming something wherever it matches. If the chain can give
-  up at once (its name context pops before a reserved word), the rule matches
-  again at the same position, and loop protection skips a character: words split
-  into `s` + `elect`. Start the lookahead with the guard the chain uses;
-  `stress.py` (`sublime-syntax-test`) finds such words.
+- **Never rely on loop protection**: a lookahead rule which pushes (or `set`s
+  within a chain) is allowed only if that chain consumes something wherever the
+  lookahead matches. If it can give up at once, the rule matches again at the
+  same position; what Sublime does then is often invisible, else words split
+  into `s` + `elect` or brackets become stray. Such a design is wrong, not
+  unlucky; `loopcheck.py` (`sublime-syntax-test`) finds every case:
+  - list hosts never push on `(?=\S)`: a stray `]`, digit, quote or operator
+    makes the item chain give up. Guard with what an item may start with (a
+    variable, overridden by dialects with further starts), with a word
+    boundary, else it matches within `0x1F`
+  - name entries need `{{name_begin}}`: an identifier start alone lets reserved
+    words in, which the name context pops before
+  - the guard excludes what the chain's bailouts pop at (statement end words
+    which are not reserved)
+  - an entry narrowed from `(?=\S)` no longer hands comments (nor `*` and other
+    symbols the chain consumed) to the chain: the host includes `comments`
+    itself
+  - don't test twice: where rules in front consume the reserved words, the
+    guard only checks the identifier start; rather than `(?=x)` pushing a
+    context which tests x again, match x and push the name contexts
+  - a one-shot context's rules (`never-name` pops) don't belong into a looping
+    host: including them ends the host
 - **Bailouts are shared helpers**: every bailout (pop before a terminator, list
   separator, closing bracket, reserved word, next statement keyword) is a named
   context `pop-before-<what>` in the trailing prototypes section and is
