@@ -1,6 +1,6 @@
 ---
 name: sublime-syntax-dev
-description: "Write, refactor and audit Sublime Text .sublime-syntax definitions (YAML, version 2): adding or fixing highlighting, designing contexts and choosing scope names, extends/meta_prepend/meta_append, embedding other syntaxes, refactoring or deduplicating rules, speeding up slow parsing, file layout and context trees. Use for any edit of a *.sublime-syntax file; pair it with the sublime-syntax-test skill, which holds the TDD, syntax test and runner rules every change must follow."
+description: "Write, refactor and audit Sublime Text .sublime-syntax definitions (YAML, version 2): adding or fixing highlighting, designing contexts and choosing scope names, extends/meta_prepend/meta_append, embedding other syntaxes, refactoring or deduplicating rules, speeding up slow parsing, reducing compiled syntax cache size, file layout and context trees. Use for any edit of a *.sublime-syntax file; pair it with the sublime-syntax-test skill, which holds the TDD, syntax test and runner rules every change must follow."
 ---
 
 # Sublime Text syntax definitions
@@ -301,7 +301,8 @@ References (read when needed):
   pattern — keep names unique unless an override is intended. Before removing
   words from a variable (to match them elsewhere with another scope), grep every
   use: the same list often feeds lookaheads of other rules, which then stop
-  matching.
+  matching. Large lists and patterns expand into every including context:
+  watch fan-out and compiled cache size (Performance).
 
 ## Performance
 
@@ -363,6 +364,42 @@ Also:
 - Reordering lookaheads gains nothing.
 - Speeding up is refactoring: the dump diff stays empty. Check broken code, too
   (`stress.py`), as recovery may change.
+
+### Compiled cache size
+
+Compiled `.rcache` size is governed by the **expanded footprint**:
+`Σ over contexts (flattened rule occurrences)` and
+`Σ over rules (expanded pattern bytes × transitive host contexts)`.
+It does not track source size or the number of unique regexes: `include:`
+inserts rules into each host context at compile time, and variables expand
+textually at every use. Exact-regex deduplication does not avoid per-context
+rule entries (scope, captures, actions) or the surrounding combined context
+regex. All contexts of the merged syntax are compiled, including inherited
+contexts unreachable from `main`/`prototype`.
+
+- **Respect fan-out.** A 3 KB list included in 200 contexts is ~600 KB of
+  expanded pattern text, far more expensive than a large pattern used once.
+  Large variables and helpers belong in a few contexts; never chain them into
+  generic shared bailout/name helpers included everywhere.
+- **Do not duplicate large expansions.** Two rules with the same big variable
+  (e.g. qualifier + name variants, or wrappers differing by captures) expand
+  the list twice per host; aliases and dialect variables expand fully at each
+  use. Consolidate behavior into one rule/context path where possible.
+- **`push`/`set` shares a context; `include` does not.** Moving a large check
+  into a context reached by `push`/`set` compiles it once, but adds context
+  transitions. Gate it behind a cheap anchor or rare-token test; never put an
+  extra context switch or zero-width gate on a hot token path without
+  benchmarking (`sublime-syntax-test`, Performance).
+- **Do not rely on unused-tree pruning.** `bailout_audit.py --list unreachable`
+  lists contexts nothing reaches; they still cost cache. Either remove dead
+  definitions or account for unreachable inherited trees when changing
+  `extends` structure.
+- **Measure compiled size, not source size.** A tiny source change adding one
+  large list to a high-fan-out helper can multiply cache size. Compare fresh
+  `.rcache` sizes after deleting the cache (stale caches lie): at offset
+  `0x10`, two little-endian uint32 values give uncompressed and payload sizes.
+  Measure all affected syntaxes and dialects, not only the edited file.
+- A smaller cache never excuses slower parsing: run the parse benchmarks too.
 
 ## Variables
 

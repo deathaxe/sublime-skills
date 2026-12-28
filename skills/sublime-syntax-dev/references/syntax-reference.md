@@ -76,9 +76,16 @@
   items ignored); `include: scope:source.x` or `include: <File
   Path>.sublime-syntax` includes another syntax (`apply_prototype: true`
   brings its prototype); single context via `#ctx` suffix.
+  - Inclusion is compile-time flattening: each include site adds the included
+    rules and metadata to the host context, so a widely included rule is
+    repeated in every host's compiled layout. `push`/`set` instead reference a
+    context by name, which is compiled once and shared.
+  - All contexts of the merged syntax are compiled, even contexts unreachable
+    from `main`/`prototype`.
 - Anonymous contexts: inline lists under `push`/`set`.
 - All rules form a single regexp per context.
-- Equal regexes are deduplicated for optimal compiled syntax cache size.
+- Equal regexes are deduplicated for optimal compiled syntax cache size
+  (per-context rule entries and surrounding combined regexes still remain).
 
 ## Match rules
 
@@ -108,6 +115,10 @@
 
 - `{{name}}` in regexes; variables may reference variables; only
   `{{[A-Za-z0-9_]+}}` is substituted.
+- Variables are text-expanded at compile time at every use (and in every
+  overridden/referencing pattern); a large variable costs its expanded size in
+  each context that includes a pattern using it. Compiled cache size therefore
+  grows with expanded pattern bytes × transitive host contexts.
 
 ## Version 2 fixes (vs 1)
 
